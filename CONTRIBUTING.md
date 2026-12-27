@@ -69,7 +69,7 @@ The [project map](docs/README.md) links the internal guides. If you use a coding
 
 ## Build and run the game
 
-Skip this section for tasks that use only the checks above. To run Gothic II from `main`, use your own clean Russian or Polish Steam edition of Gothic II Gold with Night of the Raven. The build needs Git, a C++20 compiler, CMake 3.21 or later, Ninja and network access for build dependencies. The launcher uses Python 3.12 and uv.
+To run Gothic II, use a clean English, Polish or Russian Steam installation of Gothic II Gold with Night of the Raven. The build needs Git, a C++20 compiler, CMake 3.21 or later, Ninja and network access for build dependencies. The launcher uses Python 3.12 and uv.
 
 ### Windows x64
 

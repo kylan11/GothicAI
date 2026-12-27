@@ -185,8 +185,12 @@ class Ffmpeg {
     int output=-1;
   };
 
-int64_t heldFrameOf(std::string_view name) {
-  return name=="CREDITS_EXTRO.BIK" ? 147 : name=="SHIP.BIK" ? 1048 : -1;
+int64_t heldFrameOf(const VideoData::Source& source) {
+  if(source.name=="CREDITS_EXTRO.BIK") return 147;
+  if(source.name=="SHIP.BIK") return 1048;
+  // The English Steam cutscene has an invalid DC coefficient here.
+  if(source.sha256=="609e215f822d87b5f55aa68b6e32487464e97553a56970b2c1dd8f013e8ceaf1") return 505;
+  return -1;
   }
 
 struct PlaneDifference {
@@ -219,8 +223,7 @@ void preflightReference(const fs::path& gothic,const fs::path& executable) {
     std::array<std::vector<uint8_t>,4> previousPlanes;
     std::array<PlaneDifference,3> differences;
     std::vector<uint64_t> audioSamples(oracle.audioCount());
-    const bool credits=source.name=="CREDITS_EXTRO.BIK", ship=source.name=="SHIP.BIK";
-    const auto heldFrame=heldFrameOf(source.name);
+    const auto heldFrame=heldFrameOf(source);
     uint64_t matched=0, mismatched=0, decodedFrames=0, referenceFrames=0, referencePartialBytes=0, held=0;
     int64_t firstMismatch=-1, decoderErrorFrame=-1;
     bool heldPlanesEqual=true;
@@ -310,7 +313,7 @@ void preflightReference(const fs::path& gothic,const fs::path& executable) {
       }
     if(firstMismatch>=0) std::cout << " first_our_sha256=" << firstActualHash << " first_ffmpeg_sha256=" << firstExpectedHash;
     std::cout << std::endl;
-    if(credits || ship) {
+    if(heldFrame>=0) {
       for(size_t track=0;track<audioSamples.size();++track) {
         const auto& audio=oracle.audio(uint8_t(track));
         const uint32_t channels=audio.isMono ? 1u : 2u;
@@ -387,7 +390,7 @@ void compareCorpus(const fs::path& gothic, const fs::path& part) {
     require(info.tracks.size()==oracle.audioCount(),entry.source.name+": track count");
     std::vector<uint64_t> samples(info.tracks.size());
     std::vector<std::pair<uint32_t,VideoData::Frame>> seekFrames;
-    const auto heldFrame=heldFrameOf(entry.source.name);
+    const auto heldFrame=heldFrameOf(entry.source);
     std::array<std::vector<uint8_t>,4> previousPlanes;
     for(size_t track=0;track<samples.size();++track) {
       const auto& expected=oracle.audio(uint8_t(track));

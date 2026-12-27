@@ -417,12 +417,15 @@ void testSaveHeaderCompatibility() {
   require(!roundTrip(SaveArchive::Current+1,"").isCompatible(),"future save must be rejected");
   const auto& ru=NativeBaseCatalog::russian;
   const auto& pl=NativeBaseCatalog::polish;
-  for(const auto* profile:{&ru,&pl}) {
-    const auto* other=profile==&ru ? &pl : &ru;
+  for(const auto* profile:NativeBaseCatalog::profiles) {
     require(roundTrip(SaveArchive::Current,"",profile->gameSha256,profile).isCompatible(),"same stock program must load");
-    const auto foreign=roundTrip(SaveArchive::Current,"",profile->gameSha256,other);
-    require(!foreign.isCompatible() && foreign.incompatibility().find("Gothic II edition")!=std::string::npos,
-            "a foreign stock program must be diagnosed before loading");
+    for(const auto* other:NativeBaseCatalog::profiles) {
+      if(profile==other)
+        continue;
+      const auto foreign=roundTrip(SaveArchive::Current,"",profile->gameSha256,other);
+      require(!foreign.isCompatible() && foreign.incompatibility().find("Gothic II edition")!=std::string::npos,
+              "a foreign stock program must be diagnosed before loading");
+      }
     }
   require(!roundTrip(SaveArchive::Current,"",{},&ru).isCompatible(),"stock saves must identify their edition");
   require(!roundTrip(SaveArchive::Current,"",{},&pl).isCompatible(),"unmarked stock saves cannot bind Polish symbol IDs");

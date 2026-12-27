@@ -97,7 +97,7 @@ Set the `gothic-launcher` (command code corrections are picked up without reinst
 uv tool install --editable launcher/core
 ```
 
-Once specify the folder of the game (for the first import - Russian or Polish Gothic II with addon "Crow Night"):
+For the first import, point the launcher at the English, Polish or Russian Steam edition of Gothic II with Night of the Raven.
 
 ```bash
 gothic-launcher config set game.dir "/Volumes/DevSSD/Dev/games/Gothic II"

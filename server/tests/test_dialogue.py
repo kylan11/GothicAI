@@ -382,6 +382,10 @@ async def test_player_phrases_get_replies_line_by_line():
         "Вот это разговор.", "Внизу по дороге их пещера — там и вернём моё добро.",
         "Прикроешь мне спину, только не лезь под удар.",
     ]),
+    ("en", "English", "Need a hand?", [
+        "Now you're talking.", "We'll get my things back from their cave down the road.",
+        "Watch my back and stay out of harm's way.",
+    ]),
     ("pl", "Polish", "Pomóc ci?", [
         "To rozumiem.", "W jaskini przy drodze odzyskamy moje rzeczy.",
         "Osłaniaj mnie i uważaj na siebie.",

@@ -98,7 +98,7 @@ inline std::string fromLegacy(Codepage page, std::string_view bytes, bool replac
   for(char ch:bytes) {
     const auto cp = codepoint(page,uint8_t(ch));
     if(cp==0xfffd && !replaceUndefined)
-      throw std::invalid_argument(page==Codepage::Windows1250 ? "undefined Windows-1250 byte" : "undefined Windows-1251 byte 0x98");
+      throw std::invalid_argument("undefined byte in "+std::string(encodingName(page)));
     append(text,cp);
     }
   return text;

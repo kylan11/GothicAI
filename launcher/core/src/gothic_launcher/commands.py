@@ -90,6 +90,12 @@ SAVE_VERSION = 65  # SaveArchive::Current
 SLOT_DIRECTORY = "world-components"  # SaveArchive::SlotDirectory
 LEGACY_STOCK_PROGRAM = "a1918ecb7239b6f48cb98dda5e6ff7eb7ab8099085b3d7adec603c1431de641c"
 POLISH_STOCK_PROGRAM = "ba64515104cd3c0d77e047c7ee2727d6c6ec423d9932e0071a8c9cc639cd6240"
+ENGLISH_STOCK_PROGRAM = "03fbf779b9bd5b6546660b999144788aabe2d2d54cb74b8f8d2aff9762165c96"
+STOCK_PROGRAM_LANGUAGES = {
+    LEGACY_STOCK_PROGRAM: "ru",
+    POLISH_STOCK_PROGRAM: "pl",
+    ENGLISH_STOCK_PROGRAM: "en",
+}
 
 
 class LaunchError(Exception):
@@ -450,7 +456,7 @@ def prepared_game_base(
                 f"base {selected.path}: native catalog version is {version}, game requires {expected}"
             )
         program = LEGACY_STOCK_PROGRAM if version < 10 else catalog.get("game_sha256")
-        if program not in (LEGACY_STOCK_PROGRAM, POLISH_STOCK_PROGRAM):
+        if not isinstance(program, str) or program not in STOCK_PROGRAM_LANGUAGES:
             raise RuntimeError(f"base {selected.path}: unknown native stock program")
 
     environ = child_env({**base_cache_env(), **(env or {})})
@@ -482,7 +488,7 @@ def storygraph_env(layout: Layout) -> dict[str, str]:
 
 
 def stock_language(program: str | None) -> str:
-    return "pl" if program == POLISH_STOCK_PROGRAM else "ru"
+    return STOCK_PROGRAM_LANGUAGES.get(program or "", "ru")
 
 
 def services(config: Config, layout: Layout, ports: Ports, cwd: Path) -> list[Proc]:
@@ -565,7 +571,7 @@ def services(config: Config, layout: Layout, ports: Ports, cwd: Path) -> list[Pr
 
 
 def game(config: Config, layout: Layout, ports: Ports, save: str | None = None, new: bool = False) -> Proc:
-    """`save`: slot to load (`world-components/save_slot_<save>.sav` in the game home); `new`: start a new game at once."""
+    """Load a slot from the game home or use `new` to skip the menu."""
     s = config.settings.game
     if layout.standalone_game is not None:
         argv = [str(layout.game_bin), "--game", str(layout.standalone_game)]
@@ -629,7 +635,8 @@ def preparation(
 
 def stock_game_home(root: Path, program: str | None) -> Path:
     # The engine writes numbered slots, including F5, relative to its working directory.
-    return root / "saves" / "pl" if program == POLISH_STOCK_PROGRAM else root
+    language = stock_language(program)
+    return root if language == "ru" else root / "saves" / language
 
 
 def latest_save(game_home: Path, stock_program: str | None = None) -> str | None:

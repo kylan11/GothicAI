@@ -14,6 +14,7 @@
 #include "game/bodycontroller.h"
 #include "game/bodyenginepolicy.h"
 #include "game/bodyobservations.h"
+#include "conversationtext.h"
 #include "game/gamehost.h"
 #include "game/storyscripthost.h"
 #include "jsonread.h"
@@ -470,7 +471,7 @@ void AiBridge::Impl::processInbound(World* world, Inbound& in) {
       body.onDisconnect();
       if(connected) {
         Log::i("[ai] disconnected: ",in.text);
-        GameHost::inst().onPrint("Связь с ИИ-сервером потеряна");
+        GameHost::inst().onPrint(AiText::choose("Lost connection to the AI server","Utracono połączenie z serwerem AI","Связь с ИИ-сервером потеряна"));
         // nobody drives the npc's anymore: hand them back to their routines, threats to their scripts
         if(world!=nullptr) {
           if(auto* pl = world->player())
@@ -721,7 +722,7 @@ bool AiBridge::Impl::onConsoleCommand(std::string_view cmd, std::string& reply) 
       }
     Necromancy::Card card;
     card.image = args.size()>4 ? args[4] : "";
-    card.title = "Конец";
+    card.title = AiText::choose("The End","Koniec","Конец");
     const auto spell = args.size()>3 ? AiNpc::upper(args[3]) : std::string("SPL_SKULL");
     reply = necro.start(*world,*npc,std::move(card),spell,err) ? "necro " + spell : err;
     return true;

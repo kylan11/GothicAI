@@ -3,6 +3,30 @@
 from .gamedata import session_language
 
 _NOTICES = {
+    "en": {
+        "meet_wait": "{npc} will wait for me {place}.",
+        "meet_absent": "{npc} missed our meeting.",
+        "meet_kept": "I made it to the meeting.",
+        "meet_missed": "I missed the meeting.",
+        "meet_no_show": "{npc} never showed up.",
+        "meet_topic": "Meeting with {npc}, day {day}",
+        "deal_changed": "The terms have changed. Check them again.",
+        "gate_unknown": "It's unclear whether the deal secured passage.",
+        "deal_done": "Deal accepted",
+        "gate_closed": "The way is still closed",
+        "need_lp": "Not enough learning points",
+        "deal_failed": "The deal fell through",
+        "need_goods": "You don't have everything you offered",
+        "payment": "Payment received",
+        "reward": "Reward received",
+        "task_done": "Task complete. Return to {npc} for your reward.",
+        "task_bring": "Task complete. Bring {items} to {npc} for your reward.",
+        "server_error": "Server error ({error})",
+        "no_listener": "There's no one nearby to answer",
+        "refused": "{npc} refuses to talk",
+        "murder": "{npc} knows about the murder of {victim} and refuses to talk",
+        "unknown_victim": "an unknown victim",
+    },
     "ru": {
         "meet_wait": "{npc} будет ждать меня {place}.",
         "meet_absent": "{npc} не пришёл на обещанную встречу.",

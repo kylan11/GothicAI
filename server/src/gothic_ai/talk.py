@@ -43,6 +43,7 @@ from .brain.reflex import POSTURE_OPTIONS, Reflexes
 from .brain.situation import NpcContext, clock_text
 from .dialogue import DialogueManager
 from .game import GameError, GameLink
+from .gamedata import session_language
 from .journal import Journal
 from .protocol import (
     Attached,
@@ -193,6 +194,7 @@ _ADDRESS = frozenset(
     "братан братишка братуха бро кореш дружок чувак мужик".split()
 )
 
+_ENGLISH_WORLD_HINTS = ("Innos", "Adanos", "Beliar", "Khorinis", "Valley of Mines", "Jharkendar")
 _WORLD_HINTS = (
     "Иннос", "Инноса", "Инносу", "Аданос", "Аданоса", "Аданосу", "Белиар", "Белиара", "Белиару",
     "Хоринис", "Хориниса", "Хоринисе", "Долина Рудников", "Долине Рудников", "Долину Рудников",
@@ -496,7 +498,7 @@ class TalkDesk:
             if entry is None or entry.activity != "down":
                 names.append(self.partner.name)
         hints = [hint for name in names for hint in _asr_name_hints(name)]
-        hints.extend(_WORLD_HINTS)
+        hints.extend(_ENGLISH_WORLD_HINTS if session_language() == "en" else _WORLD_HINTS)
         hints = list(dict.fromkeys(hints))[:100]
         selected = set(hints)
         others: list[tuple[str, list[str]]] = []

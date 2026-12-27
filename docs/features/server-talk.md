@@ -6,7 +6,7 @@ Manual live model checks are separate from automatic regression: [teams, cases a
 
 | Feature | How to disable | Module | Verification | Document |
 |---|---|---|---|---|
-| Russian and Polish NPC speech and conversation notices with shared English character and world context | Override with `game.language` or `GAME_LANG` | Launcher, ASR client, Inworld TTS | Launcher, dialogue, lore, voice and Inworld tests | [Launcher](../launcher.md) |
+| English, Polish and Russian NPC speech and conversation notices | Override with `game.language` or `GAME_LANG` | Launcher, ASR client, Inworld TTS | Launcher, dialogue, lore, voice and Inworld tests | [Launcher](../launcher.md) |
 | Live PCM microphone or WAV in silent speech track hero, 20 ms; ASR and delivery is independent | `--no-player-face`, launcher `voice.player_face = false` | `voice_audio.py`, `voice.py`, `ai_bridge/playervoice.*` | `test_voice.py`, `test_protocol.py`, `gothic-facerig-test`; e2e `m5e` (`scenarios/basics.py:m5e_talk`) | [Protocol v64](../protocol.md#players-live-voice-v64) |
 | Automatic regression of `OFF` and `GIVEN` groups by one team, up to three games on Ryzen or one on each Mac | keep out `scripts/e2e-regression.sh` | `scripts/e2e-regression.sh`, `scenarios/groups.py` (`RUN`) | `scripts/tests/test_e2e_live.py`; e2e `graph`, `lie`, `deal` | [e2e.md](../e2e.md#automatic-regression) |
 | Manual live sets e2e: repetitions, shares, game facts, transcripts and queries | keep out `scripts/e2e-live.sh` | `scenarios/live.py`, `scripts/e2e-live.sh` | `test_live.py`, `scripts/tests/test_e2e_live.py`; live `haggle`, `surrender_live` | [e2e.md](../e2e.md#living-group) |

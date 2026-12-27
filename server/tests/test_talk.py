@@ -627,6 +627,7 @@ async def test_rule_refusal_blocks_voice_model_and_ends_existing_partner_until_r
 @pytest.mark.parametrize("reaction", ["refuse", "flee"])
 @pytest.mark.parametrize(("language", "npc_name", "victim_name"), [
     (None, "Кавалорн", "Браго"), (None, "Кавалорн", None),
+    ("en", "Cavalorn", "Brago"), ("en", "Cavalorn", None),
     ("pl", "Cavalorn", "Brago"), ("pl", "Cavalorn", None),
 ])
 async def test_crime_refusal_logs_its_reason_and_shows_notice(
@@ -661,11 +662,11 @@ async def test_crime_refusal_logs_its_reason_and_shows_notice(
         notice = next(message for message in fake.received if message["type"] == "chat_status")
         assert notice["status"] == "notice"
         assert notice["npc"] == npc
-        assert notice["detail"] == (
-            f"{npc_name} nie chce rozmawiać, bo wie o zabójstwie. Ofiara: {victim_name or victim}"
-            if language == "pl"
-            else f"{npc_name} не хочет говорить: знает об убийстве. Жертва: {victim_name or victim}"
-        )
+        assert notice["detail"] == {
+            "en": f"{npc_name} knows about the murder of {victim_name or victim} and refuses to talk",
+            "pl": f"{npc_name} nie chce rozmawiać, bo wie o zabójstwie. Ofiara: {victim_name or victim}",
+            None: f"{npc_name} не хочет говорить: знает об убийстве. Жертва: {victim_name or victim}",
+        }[language]
         assert (
             f"talk refused npc={npc} ({npc_name}) crime=brago-murder kind=murder "
             f"victim={victim} role=stranger reaction={reaction}"
@@ -688,6 +689,14 @@ def asr_talk():
     link = GameLink(None)
     dialogue = DialogueManager(link, FakeBackend("Слушаю."), PersonaProvider(None))
     return TalkDesk(link, dialogue)
+
+
+def test_english_asr_hints_use_the_installed_names_and_world(monkeypatch, asr_talk):
+    monkeypatch.setenv("GOTHIC_DUB_LANG", "en")
+    asr_talk.people = roster(person("FOCUS", "Cavalorn", 3))
+    hints = asr_talk.asr_hints("FOCUS")
+    assert hints[0] == "Cavalorn" and "Khorinis" in hints and "Innos" in hints
+    assert not set(hints).intersection(_ASR_WORLD_WORDS)
 
 
 def test_asr_hints_prioritize_focus_partner_and_world_before_others_by_name(asr_talk):

@@ -13,6 +13,7 @@ from tests.test_dialogue_text import _ready_base, parse_ou_bin
 
 REPO = Path(__file__).resolve().parents[2]
 TOOL = REPO / "OpenGothic" / "ai_bridge" / "storygraph" / "build" / "storygraph"
+ENGLISH_OU_SHA256 = "cb972b70051ed12154254e998d6eb1015f7ea2f5c8377bd160bddb816a17ab13"
 POLISH_OU_SHA256 = "01d63fbb105a9dc25b387917de71f8866bbc87194022aed5eda9d90b69b7a5b6"
 GAME_DIR = Path(os.environ.get("GOTHIC_DIR", "/Volumes/DevSSD/Dev/games/Gothic II"))
 # original-format saves (ZenGin), one folder each; see docs/story-graph.md, stage 2
@@ -354,7 +355,10 @@ def test_the_real_game(ready_base, tmp_path):
 
     quest = graph.quest("MIS_LOBART_RUEBEN")
     ou_sha = ready_base.json("sources/sources.json")["server"]["storygraph_ou"]["sha256"]
-    expected_title = "Zebrać rzepę z pola" if ou_sha == POLISH_OU_SHA256 else "Убрать поле репы"
+    expected_title = {
+        ENGLISH_OU_SHA256: "Harvest the Turnip Field",
+        POLISH_OU_SHA256: "Zebrać rzepę z pola",
+    }.get(ou_sha, "Убрать поле репы")
     assert quest.topics == {"TOPIC_RUEBEN": expected_title}
     assert quest.running == {"DIA_LOBART_WORKNOW_OK", "DIA_LOBART_WORKNOW_WANNAFOOLME"}
     assert quest.success == {"DIA_LOBART_RUEBENRUNNING"}
@@ -385,8 +389,7 @@ def test_native_ou_matches_the_complete_legacy_server_view(ready_base, original_
     original = (original_install / source["path"]).read_bytes()
     digest = hashlib.sha256(original).hexdigest()
     assert digest == source["sha256"]
-    # The independently checked Polish Gold OU.BIN was compiled with Windows-1250.
-    encoding = "cp1250" if digest == POLISH_OU_SHA256 else "cp1251"
+    encoding = {POLISH_OU_SHA256: "cp1250", ENGLISH_OU_SHA256: "cp1252"}.get(digest, "cp1251")
     monkeypatch.setenv("STORYGRAPH_TOOL", str(TOOL))
     messages = ou.native_messages(GAME_DIR)
     assert messages is not None
@@ -464,8 +467,11 @@ def test_prepared_base_selects_stock_or_legacy_ou(ready_base, tmp_path, monkeypa
     if not ready_base.has_file("programs/programs.json"):
         pytest.skip("needs a full base with a program index")
     units = ready_base.json("outputunits/outputunits.json")
-    source_sha = ready_base.json(storygraph.PREPARED_GRAPH)["sources"]["ou_source_sha256"]
-    source = next(row for row in units["sources"] if row["sha256"] == source_sha and row["record"])
+    provenance = ready_base.json(storygraph.PREPARED_GRAPH)["sources"]
+    source_sha = provenance["ou_source_sha256"]
+    # English OU.DAT and OU.BIN have identical bytes but distinct native records.
+    source = next(row for row in units["sources"] if row["record"] == provenance["ou_native_sha256"])
+    assert source["sha256"] == source_sha
     record = f"outputunits/{source['record']}.json"
     # A stock install can lack the server's exact-case path. An OU-only base has just its legacy choice.
     units["server"]["ou_py"] = None if with_programs else units["sources"].index(source)

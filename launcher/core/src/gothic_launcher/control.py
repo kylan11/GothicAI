@@ -446,7 +446,10 @@ class Control:
         program = await asyncio.to_thread(checks.preview_program, config)
         layout, ports = self._tool_layout(config, program), Ports.free()
         argv = self._server_argv(layout, "speech-test", "--json", "--tts-url", f"ws://127.0.0.1:{ports.tts}")
-        if checks.conversation_language(config, program) == "pl":
+        language = checks.conversation_language(config, program)
+        if language == "en":
+            argv += ["--text", "I've been waiting for you. We need to talk."]
+        elif language == "pl":
             argv += ["--text", "Czekałem na ciebie. Musimy porozmawiać."]
         if config.settings.game.dir:
             argv += ["--game-dir", str(config.settings.game.dir)]

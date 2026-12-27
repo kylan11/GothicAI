@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "conversationtext.h"
 #include "game/gamehost.h"
 #include "game/storyscripthost.h"
 #include "utils/gthfont.h"
@@ -35,10 +36,10 @@ const GthFont& font(Resources::FontType type, float px) {
   }
 
 std::string sinceDay(const FateCard& c) {
-  auto s = "Глава " + std::to_string(c.chapter) +
-           ", день " + std::to_string(c.day);
+  auto s = AiText::choose("Chapter ","Rozdział ","Глава ") + std::to_string(c.chapter) +
+           AiText::choose(", day ",", dzień ",", день ") + std::to_string(c.day);
   if(c.count>0)
-    s += ". В летописи: " + std::to_string(c.count);
+    s += AiText::choose(". Chronicle entries: ",". Wpisy w kronice: ",". В летописи: ") + std::to_string(c.count);
   return s;
   }
 
@@ -71,7 +72,7 @@ class FateEnd::Screen final : public Tempest::UiOverlay {
       update();
       }
     void setWaiting() {
-      waiting = "Летописец подводит итог...";
+      waiting = AiText::choose("The chronicler is writing the final entry...","Kronikarz podsumowuje wydarzenia...","Летописец подводит итог...");
       update();
       }
     void set(float b, float c, float p, float k) {
@@ -156,7 +157,7 @@ class FateEnd::Screen final : public Tempest::UiOverlay {
       veil(pt,0,0,w(),h(),1.f-shownCard);
       if(keyHint>0.f) {
         auto& hint = font(Resources::FontType::Disabled,side/50.f);
-        const auto txt = "Любая клавиша - главное меню";
+        const auto txt = AiText::choose("Press any key for the main menu","Naciśnij dowolny klawisz, aby wrócić do menu","Любая клавиша - главное меню");
         hint.drawText(pt,0,h()-hint.pixelSize(),w(),0,txt,AlignHCenter);
         veil(pt,0,h()-2*hint.pixelSize(),w(),2*hint.pixelSize(),1.f-keyHint);
         }

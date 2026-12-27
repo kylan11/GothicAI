@@ -19,9 +19,11 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
+from gothic_common.constants import INWORLD_CHECK_TEXT, INWORLD_LOCALES
 
 from . import base
 from .commands import (
+    ENGLISH_STOCK_PROGRAM,
     LEGACY_STOCK_PROGRAM,
     POLISH_STOCK_PROGRAM,
     Layout,
@@ -40,10 +42,8 @@ INWORLD_STREAM = "https://api.inworld.ai/tts/v1/voice:stream"
 # a line for a voice that does not exist: Inworld refuses it before speaking, so nothing is billed, and it
 # looks at the credits before the voice (402 on an empty account, then 404 for the voice), as tts-service does
 INWORLD_CHECK = {
-    "text": "Да.",
     "voiceId": "gothic-ai-no-such-voice",
     "modelId": "inworld-tts-2",
-    "language": "ru-RU",
     "audioConfig": {"audioEncoding": "PCM", "sampleRateHertz": 24000},
 }
 DEFAULT_VOXTRAL_URL = "http://127.0.0.1:47830"  # the services' own defaults
@@ -81,6 +81,13 @@ def game_status(items: list[Check]) -> bool | None:
 
 
 @dataclass(frozen=True)
+class StockMedia:
+    glyphs: str
+    atlas: str
+    voice: str
+
+
+@dataclass(frozen=True)
 class StockLanguage:
     encoding: str
     game_record: str
@@ -89,11 +96,26 @@ class StockLanguage:
     raw_game: str
     raw_menu: str
     check: Check
+    media: StockMedia | None = None
 
 
 # The converter accepts these game/menu records and the original OU digest (stocklanguage.h).
 # The loose DAT digests identify the same edition before the converter has written any records.
 STOCK_LANGUAGES = {
+    "gothic2-notr-en": StockLanguage(
+        "windows-1252",
+        ENGLISH_STOCK_PROGRAM,
+        "fbb8e5508d3eeb3526a458db02f49efd314c1f0da450dfae4104911bb8e457f9",
+        "cb972b70051ed12154254e998d6eb1015f7ea2f5c8377bd160bddb816a17ab13",
+        "2c2eeb9ccb9f330332639d59bc83b07ef37dd629abed926b75f88cc5f9f822c9",
+        "eb65d9894ab5dae5362b95fc5ef2c3aa413927dc0fb30decc100c88fae893959",
+        Check("english", True, "English edition", "English subtitles, fonts and voices"),
+        StockMedia(
+            "9e93f64097b6d303e1ccec15f84e2b92626993ae09628912223945b8dabd610d",
+            "5c6effb80c64f9c7e8adbe6f72bab1a1c50a8d632c8d699285e3dd39c7284b69",
+            "1b3e802c84a93ad65711579e9236ee3e688f58de87e1ea42e8e1a1091842ecb3",
+        ),
+    ),
     "gothic2-notr-ru": StockLanguage(
         "windows-1251",
         LEGACY_STOCK_PROGRAM,
@@ -111,41 +133,49 @@ STOCK_LANGUAGES = {
         "daefe0f9041c701cd3c484edfbdcf7eec6013d228ef3b2dd24db9aafeafcd6df",
         "2cc610b40c518124b157cb5145b9769d8c8d80443a530300c07e4428166c55c3",
         Check("polish", True, "Польская локализация", "Польские субтитры, шрифт и голос Лобарта"),
+        StockMedia(
+            "458bf561e851fc226f94b64cf9d8631a7df84c51a7af99eca58bca3984aebca4",
+            "998a829bb938099d57b667829e64a618230f40631c689aa5bfeb5ca8640722a0",
+            "7f007fd3a74f8b179bbddda88b91a68a4360c8a72d358a3aef79fc61db6cccce",
+        ),
     ),
 }
 
-POLISH_FONT = "bd9823bbe7ef019fa96b5d2825f9a7db914a9f44afb5b3733caf9f329bff82c0"
-POLISH_GLYPHS = "458bf561e851fc226f94b64cf9d8631a7df84c51a7af99eca58bca3984aebca4"
-POLISH_ATLAS = "998a829bb938099d57b667829e64a618230f40631c689aa5bfeb5ca8640722a0"
-POLISH_VOICE = "7f007fd3a74f8b179bbddda88b91a68a4360c8a72d358a3aef79fc61db6cccce"
+STOCK_FONT = "bd9823bbe7ef019fa96b5d2825f9a7db914a9f44afb5b3733caf9f329bff82c0"
 
 
-def _polish_media(selected: base.Base) -> Check:
+def _stock_media(selected: base.Base, profile: StockLanguage) -> Check:
+    media = profile.media
+    if media is None:
+        return profile.check
     font = "FONT_OLD_10_WHITE"
     voice = "DIA_LOBART_MOREWORK_05_01.WAV"
-    missing = Check("polish", False, "Польская локализация",
-                    "Для польских скриптов и субтитров нужны шрифты и озвучка польского издания")
+    detail = (
+        "The fonts or voices do not match the English edition." if profile.check.id == "english"
+        else "Для польских скриптов и субтитров нужны шрифты и озвучка польского издания"
+    )
+    missing = Check(profile.check.id, False, profile.check.title, detail)
     fonts = selected.json("content/fonts/fonts.json")["fonts"]
     textures = selected.json("content/textures/textures.json")["textures"]
     audio = selected.json("content/audio/audio.json")
     sound = audio["sounds"].get(voice, {})
-    payload = audio["payloads"].get(POLISH_VOICE, {})
-    wav = f"{POLISH_VOICE[:2]}/{POLISH_VOICE}.wav"
+    payload = audio["payloads"].get(media.voice, {})
+    wav = f"{media.voice[:2]}/{media.voice}.wav"
     if (fonts.get(f"{font}.FNT") != f"{font}.FNT.json" or textures.get(font) != f"{font}.dds"
-            or not isinstance(sound, dict) or sound.get("payload") != POLISH_VOICE
-            or sound.get("source_sha256") != POLISH_VOICE or payload.get("file") != wav):
+            or not isinstance(sound, dict) or sound.get("payload") != media.voice
+            or sound.get("source_sha256") != media.voice or payload.get("file") != wav):
         return missing
     files = {
-        f"content/fonts/{font}.FNT.json": POLISH_FONT,
-        f"content/fonts/{font}.FNT.bin": POLISH_GLYPHS,
-        f"content/textures/{font}.dds": POLISH_ATLAS,
+        f"content/fonts/{font}.FNT.json": STOCK_FONT,
+        f"content/fonts/{font}.FNT.bin": media.glyphs,
+        f"content/textures/{font}.dds": media.atlas,
     }
     if any(hashlib.sha256(selected.read(path)).hexdigest() != sha for path, sha in files.items()):
         return missing
     line = selected.read(f"content/audio/{wav}")
-    if len(line) != payload["size"] or hashlib.sha256(line).hexdigest() != POLISH_VOICE:
+    if len(line) != payload["size"] or hashlib.sha256(line).hexdigest() != media.voice:
         return missing
-    return STOCK_LANGUAGES["gothic2-notr-pl"].check
+    return profile.check
 
 
 def find_games(extra: list[Path] | None = None) -> list[Path]:
@@ -375,7 +405,7 @@ def _base_localization(selected: base.Base) -> Check:
     if library["format"] not in (1, 2) or library["kind"] != "cutscene_library":
         raise ValueError("invalid output units library")
     if profile and entry["sha256"] == profile.ou:
-        return _polish_media(selected) if profile is STOCK_LANGUAGES["gothic2-notr-pl"] else profile.check
+        return _stock_media(selected, profile)
 
     def texts(value):
         if isinstance(value, dict):
@@ -397,8 +427,10 @@ def _base_localization(selected: base.Base) -> Check:
 def preview_program(config: Config) -> str | None:
     game = config.settings.game
     if game.dir and (not game.profile or game.profile.strip().lower() == "gothic2"):
-        if any(c.id == "polish" and c.ok is not False for c in game_folder(game.dir)):
-            return POLISH_STOCK_PROGRAM
+        for check in game_folder(game.dir):
+            for profile in STOCK_LANGUAGES.values():
+                if check.id == profile.check.id and check.ok is not False:
+                    return profile.game_record
     return None
 
 
@@ -485,7 +517,8 @@ async def _inworld(key: str | None, http: httpx.AsyncClient, lang: str) -> Check
         return Check("inworld", False, "Inworld", "Ключ не задан")
     auth = {"Authorization": f"Basic {key}"}
     try:
-        probe = {**INWORLD_CHECK, "text": "Tak.", "language": "pl-PL"} if lang == "pl" else INWORLD_CHECK
+        locale = INWORLD_LOCALES[lang]
+        probe = {**INWORLD_CHECK, "text": INWORLD_CHECK_TEXT[locale], "language": locale}
         resp = await http.post(INWORLD_STREAM, json=probe, headers=auth)
         status = resp.status_code
         if status == 200 or (status == 404 and "Unknown voice" in resp.text):
@@ -575,6 +608,9 @@ def _installation_language(folder: Path) -> Check | None:
             for profile in STOCK_LANGUAGES.values():
                 if pair == (profile.raw_game, profile.raw_menu) and _accepts_ou(profile, ou_sha):
                     if ou_sha == profile.ou:
+                        if profile is STOCK_LANGUAGES["gothic2-notr-en"]:
+                            return Check("english", None, "English scripts and subtitles",
+                                         "The launcher will verify fonts and voices during preparation.")
                         if profile is STOCK_LANGUAGES["gothic2-notr-pl"]:
                             return Check("polish", None, "Польские скрипты и субтитры",
                                          "Шрифты и озвучку лаунчер проверит при подготовке базы")

@@ -223,6 +223,8 @@ DlgExecResult Gothic::execDialogChoice(const ::DlgChoice& dlg, Npc& player, Npc&
 
 std::string_view Gothic::defaultUiLocale() const noexcept {
   if(const auto* catalog = baseNativeCatalog()) {
+    if(catalog->profile == &NativeBaseCatalog::english)
+      return "en";
     if(catalog->profile == &NativeBaseCatalog::polish)
       return "pl";
     return "ru";

@@ -247,9 +247,12 @@ struct StepReader final {
         const bool output = st.call->kind==Expr::Call && st.call->name=="AI_OUTPUT";
         const auto encoding = s.FindMember("line_encoding");
         if(encoding!=s.MemberEnd()) {
-          if(!output || (encoding->value!="windows-1250" && encoding->value!="windows-1251"))
+          std::optional<GothicText::Codepage> page;
+          for(auto candidate : {GothicText::Codepage::Windows1250,GothicText::Codepage::Windows1251,GothicText::Codepage::Windows1252})
+            if(encoding->value==GothicText::encodingName(candidate).data())
+              page = candidate;
+          if(!output || !page)
             return fail("step " + std::to_string(at) + ": invalid AI_OUTPUT line encoding");
-          const auto page = encoding->value=="windows-1250" ? GothicText::Codepage::Windows1250 : GothicText::Codepage::Windows1251;
           st.call = ex::call(st.call->name, st.call->args, page);
           } else if(output && stockDat) {
           st.call = ex::call(st.call->name, st.call->args, GothicText::Codepage::Windows1251);
@@ -361,7 +364,7 @@ void writeSteps(W& w, const std::vector<Step>& steps) {
         w.Key("do"); w.String("call");
         w.Key("call"); writeExprRaw(w, s.call);
         if(s.call && s.call->outputKeyEncoding) {
-          w.Key("line_encoding"); w.String(*s.call->outputKeyEncoding==GothicText::Codepage::Windows1250 ? "windows-1250" : "windows-1251");
+          w.Key("line_encoding"); w.String(GothicText::encodingName(*s.call->outputKeyEncoding).data());
           }
         break;
       case Step::Store:

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 
 namespace GothicText {
 
@@ -23,11 +24,29 @@ inline uint32_t windows1251Codepoint(uint8_t byte) {
   return symbols[byte-0x80u];
   }
 
-enum class Codepage : uint8_t { Windows1250, Windows1251 };
+enum class Codepage : uint8_t { Windows1250, Windows1251, Windows1252 };
+
+inline constexpr std::string_view encodingName(Codepage page) {
+  switch(page) {
+    case Codepage::Windows1250: return "windows-1250";
+    case Codepage::Windows1251: return "windows-1251";
+    case Codepage::Windows1252: return "windows-1252";
+    }
+  return {};
+  }
 
 inline uint32_t codepoint(Codepage page, uint8_t byte) {
   if(page==Codepage::Windows1251)
     return windows1251Codepoint(byte);
+  if(page==Codepage::Windows1252) {
+    static constexpr uint16_t symbols[] = {
+      0x20ac,0xfffd,0x201a,0x0192,0x201e,0x2026,0x2020,0x2021,
+      0x02c6,0x2030,0x0160,0x2039,0x0152,0xfffd,0x017d,0xfffd,
+      0xfffd,0x2018,0x2019,0x201c,0x201d,0x2022,0x2013,0x2014,
+      0x02dc,0x2122,0x0161,0x203a,0x0153,0xfffd,0x017e,0x0178,
+      };
+    return byte>=0x80 && byte<0xa0 ? symbols[byte-0x80] : byte;
+    }
   static constexpr uint16_t windows1250[] = {
     0x20ac,0xfffd,0x201a,0xfffd,0x201e,0x2026,0x2020,0x2021,
     0xfffd,0x2030,0x0160,0x2039,0x015a,0x0164,0x017d,0x0179,

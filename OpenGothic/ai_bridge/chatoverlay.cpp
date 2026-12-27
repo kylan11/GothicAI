@@ -12,6 +12,7 @@
 
 #include "utils/gthfont.h"
 #include "utils/utf8.h"
+#include "conversationtext.h"
 #include "game/gamehost.h"
 #include "resources.h"
 
@@ -475,20 +476,14 @@ void ChatOverlay::paintDeal(Painter& p) {
   const int      thin  = std::max(1,int(scale+0.5f));
   const Color    inkCl = Color(0.22f,0.13f,0.05f,0.9f);
 
-  static const bool polish = [] {
-    auto lang = std::getenv("GAME_LANG");
-    if(lang==nullptr || *lang=='\0')
-      lang = std::getenv("GOTHIC_DUB_LANG");
-    return lang!=nullptr && std::string_view(lang)=="pl";
-    }();
-  static const std::string title   = polish ? "Umowa" : "Сделка";
-  static const std::string gives   = polish ? " daje" : " дает";
-  static const std::string youGive = polish ? "Ty dajesz" : "Ты даешь";
-  static const std::string nothing = polish ? "nic" : "ничего";
-  static const std::string accept  = polish ? "Przyjmij" : "Принять";
-  static const std::string decline = polish ? "Odrzuć" : "Отказаться";
-  static const std::string lacking = polish ? "brakuje" : "не хватает";
-  static const std::string waiting = polish ? "Czekam na odpowiedź..." : "Ждем ответа...";
+  static const std::string title   = AiText::choose("Deal","Umowa","Сделка");
+  static const std::string gives   = AiText::choose(" gives"," daje"," дает");
+  static const std::string youGive = AiText::choose("You give","Ty dajesz","Ты даешь");
+  static const std::string nothing = AiText::choose("nothing","nic","ничего");
+  static const std::string accept  = AiText::choose("Accept","Przyjmij","Принять");
+  static const std::string decline = AiText::choose("Decline","Odrzuć","Отказаться");
+  static const std::string lacking = AiText::choose("missing","brakuje","не хватает");
+  static const std::string waiting = AiText::choose("Waiting for a reply...","Czekam na odpowiedź...","Ждем ответа...");
 
   const bool  missing = std::any_of(deal.heroGives.begin(),deal.heroGives.end(),[](const DealLine& l){
     return l.missing;
@@ -622,13 +617,13 @@ void ChatOverlay::paintChat(Painter& p) {
     }
 
   if(recording) {
-    static const std::string label = "Запись: ";
-    static const std::string speak = "говорите... отпустите T, чтобы сказать";
+    static const std::string label = AiText::choose("Recording: ","Nagrywanie: ","Запись: ");
+    static const std::string speak = AiText::choose("Speak, then release T to send","Mów, a następnie puść T","говорите... отпустите T, чтобы сказать");
     rec.drawText(p,x0+pad,y+lineH,label+fitTail(rec,partial.empty() ? speak : partial,textW-rec.textSize(label).w));
     y += lineH;
     }
   else if(!partial.empty()) {
-    static const std::string label = "Распознаю: ";
+    static const std::string label = AiText::choose("Transcribing: ","Rozpoznawanie: ","Распознаю: ");
     hint.drawText(p,x0+pad,y+lineH,label+fitTail(hint,partial,textW-hint.textSize(label).w));
     y += lineH;
     }

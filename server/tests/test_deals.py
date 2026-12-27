@@ -2,6 +2,7 @@ import asyncio
 import gc
 import warnings
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -15,7 +16,7 @@ from gothic_ai.crimes import Crimes
 from gothic_ai.deals import Deal, Deals, LieRef
 from gothic_ai.dialogue import DialogueManager
 from gothic_ai.face_cues import choose_leak
-from gothic_ai.game import GameDisconnected, GameError
+from gothic_ai.game import GameDisconnected
 from gothic_ai.gates import GateResultUnknown
 from gothic_ai.guide import Way
 from gothic_ai.llm import ToolCall
@@ -369,6 +370,15 @@ async def test_the_npc_no_longer_has_it():
                 "За поручение: опыт +50",
                 "Поручение: убить: волки ×2",
                 "Срок: до конца дня 3",
+            ),
+        ),
+        (
+            "en",
+            (
+                "Healing potion",
+                "Quest reward: experience +50",
+                "Task: kill: wolves ×2",
+                "Deadline: by the end of day 3",
             ),
         ),
         (

@@ -8,7 +8,7 @@ Model receives the terms of the transaction, prices, information about trust and
 
 The model receives English instructions for appraising, proposing and withdrawing deals, including the guide and meeting hints. A cover story supplied in `cover.vouch` is speech and uses the game language.
 
-For the internal context of the conversation, the server takes English descriptions from `characters.json`, `lore.json` and `places.json`. For example, Cavalorn gets the same fact about the bandits’ cave in both the Russian and Polish séances. In the old sets of the world, a fact can only have source text. In this case, it remains available NPC. Original quotes and lines of the player keep their language.
+The server reads English descriptions from `characters.json`, `lore.json` and `places.json`. Cavalorn gets the same fact about the bandits’ cave in English, Polish and Russian sessions. If a world only provides the original text, the NPC still receives it. Direct quotes and player messages keep their original language.
 
 The spoken language is defined by the game session (`game.language` / `GAME_LANG`, otherwise the language of the established edition). Ordinary conversation, quick response, gossip, and generated quest dialogues get this requirement before the model is called. Text of the answer is sent to subtitles and speech synthesis. The basic setting unit describes in English the time, inventory, intention and current body response. Item and Character Names are taken from the Game. Perception and memory describe what they see in English. Time, place and source separate personal observation from witness testimony. Names, hero words and evidence identifiers are saved when the model is transferred. Transfer of other service templates to English is tracked in [#2076](https://github.com/kaifaty/GothicAI/issues/2076).
 
@@ -32,7 +32,7 @@ Tests: `deal`, `contract`, `group`, `lead`, `meet`, `errand`, `chests`, `bandit_
 
 Limitations: Interventions require a fast contour; to the hero's phrase, up to three votes. Guide and instructions are prohibited plot protected NPC; quest items are not handed over by order. Replacement of missing hearing recipient selects code. Only the victim forgives the crime, only the witness promises silence; suspicion is not enough.
 
-Notifications about the absence of the interlocutor and the refusal of NPC to speak are taken from the `talk_text.py`. For Polish and Russian, these are phrases with names from the game. The name of the victim follows after a separate signature, so it can be left in the nominative case. The actions of the hero during the conversation and the end of the meeting fall into the memory of NPC in English.
+`talk_text.py` tells the player when no one is listening or when an NPC refuses to talk. English, Polish and Russian messages use the names from the game. NPCs remember the hero’s actions and the end of the meeting in English.
 
 ### English chest descriptions
 
@@ -48,6 +48,8 @@ content-convert npc-snapshot "$WORK/base" "$WORK/snapshot"
 Copy `$WORK/snapshot/items.json` to the reference path on the machine running the AI server. The snapshot carries the English program fingerprint and covers 896 of 897 vanilla item constructors. The broken Eye of Innos uses game state and retains its in-game name. Keep the generated files outside git. Russian and Polish sessions use the same reference. The usual session language continues to govern NPC speech and subtitles.
 
 ## Plan and log
+
+2026-12-27. English sessions use English notices, direct orders and follow requests. Dialogue and voice services follow the installed edition unless the player overrides the conversation language.
 
 2026-12-07. #2076. Added Russian and Polish deal windows and notices. Moved deal results, trust, deeds, errands and quest dialogue context to English.
 

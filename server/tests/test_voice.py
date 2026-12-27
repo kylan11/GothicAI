@@ -115,6 +115,8 @@ async def test_push_to_talk_anywhere_becomes_the_heros_phrase_to_whom_he_looks_a
         ("Ха-ха-ха.", True),
         ("Ахаха!", True),
         ("Хи-хи", True),
+        ("Ha-ha!", True),
+        ("Ha! No chance.", False),
         ("Хе-хе-хе", True),
         ("Гы-гы.", True),
         ("Ха!", False),
@@ -228,7 +230,26 @@ async def test_short_tap_is_cancelled_without_recognition():
         assert not source.recording and utterances == [] and fake.transcripts == []
 
 
-async def test_silent_microphone_and_missing_service_are_reported(monkeypatch):
+@pytest.mark.parametrize(("heard", "expected"), [("Ha-ha!", "(laughs)"), ("Hello!", "(laughing) Hello!")])
+async def test_english_laughter(monkeypatch, heard, expected):
+    monkeypatch.setenv("GAME_LANG", "en")
+    fake = FakeGame()
+    phrases = []
+    async with fake_asr(heard, 0.99) as (url, _), connected(fake) as link:
+        voice = VoiceInput(link, lambda text, *_: phrases.append(text), FakeSource(speech()), AsrClient(url))
+        voice.start(XARDAS)
+        voice.stop(recognize=True)
+        await _until(lambda: len(phrases) == 1)
+        assert phrases == [expected]
+
+
+@pytest.mark.parametrize("language", ["en", "ru"])
+async def test_silent_microphone_and_missing_service_are_reported(monkeypatch, language):
+    monkeypatch.setenv("GAME_LANG", language)
+    silent = (
+        MIC_DENIED if language == "ru" else "No microphone signal. Check your input device and permissions."
+    )
+    missing = "ASR-сервис недоступен" if language == "ru" else "Speech recognition is unavailable"
     # Windows can retry a refused TCP connection longer than the test's entire deadline.
     connect = AsyncMock(side_effect=ConnectionRefusedError("ASR unavailable"))
     monkeypatch.setattr("gothic_ai.voice.connect", connect)
@@ -246,16 +267,16 @@ async def test_silent_microphone_and_missing_service_are_reported(monkeypatch):
         await _until(lambda: voice.active is not None)
         await fake.send(type="ptt_stop")
         await _until(lambda: fake.statuses[-1:] == ["error"])
-        assert any(m.get("detail") == MIC_DENIED for m in fake.received if m["type"] == "chat_status")
+        assert any(m.get("detail") == silent for m in fake.received if m["type"] == "chat_status")
 
         voice.source = FakeSource(speech())
         await fake.send(type="ptt_start")
         await fake.send(type="ptt_stop")
         await _until(lambda: sum(s == "error" for s in fake.statuses) == 2)
-        assert "ASR-сервис недоступен" in fake.received[-1]["detail"]
+        assert missing in fake.received[-1]["detail"]
         assert connect.await_count == 4  # One start per recording, then two attempts to finish speech.
         assert [e["kind"] for e in entries] == ["voice_error", "voice_error"]
-        assert entries[0]["detail"] == MIC_DENIED
+        assert entries[0]["detail"] == silent
 
 
 async def test_the_bench_says_a_recording_for_the_hero_only_when_files_are_allowed(tmp_path):
@@ -318,7 +339,7 @@ async def capturing_asr(*, drop_first: bool = False):
 
 
 @pytest.mark.parametrize("hints", [None, [], ["Ватрас", "Лотара", "Хориниса"]])
-@pytest.mark.parametrize("language", ["ru", "pl"])
+@pytest.mark.parametrize("language", ["ru", "pl", "en"])
 async def test_asr_start_includes_only_nonempty_hints(hints, language, monkeypatch):
     monkeypatch.setenv("GOTHIC_DUB_LANG", language)
     async with capturing_asr() as (url, starts, _):

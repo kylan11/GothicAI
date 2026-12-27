@@ -52,8 +52,8 @@ MIC_DENIED = (
 )
 LAUGH = "(смеётся)"
 LAUGHING_THRESHOLD = 0.9
-_LAUGH_WORD = re.compile(r"[ао]?(?:х[аеиоыэ])+х?|(?:гы)+")
-_VOWEL = re.compile(r"[аеиоыэ]")
+_LAUGH_WORD = re.compile(r"[ао]?(?:х[аеиоыэ])+х?|(?:гы)+|(?:h[aeo])+")
+_VOWEL = re.compile(r"[аеиоыэaeo]")
 
 
 def laughter(text: str) -> bool:
@@ -180,7 +180,11 @@ class AsrSession:
                         )
                         return
                     case "error":
-                        _fail(self._final, VoiceError(f"распознавание не удалось: {msg.get('detail')}"))
+                        error = (
+                            "Speech recognition failed" if session_language() == "en"
+                            else "распознавание не удалось"
+                        )
+                        _fail(self._final, VoiceError(f"{error}: {msg.get('detail')}"))
                         return
         except (OSError, WebSocketException) as err:
             _fail(self._final, ConnectionError(str(err)))
@@ -209,9 +213,14 @@ class AsrSession:
                     return await asyncio.wait_for(asyncio.shield(self._final), self.client.timeout)
                 except (OSError, WebSocketException, ConnectionError) as err:
                     if attempt:
-                        raise VoiceError(f"ASR-сервис недоступен ({self.client.url}): {err}") from err
+                        error = "ASR-сервис недоступен"
+                        if session_language() == "en":
+                            error = "Speech recognition is unavailable"
+                        raise VoiceError(f"{error} ({self.client.url}): {err}") from err
                     log.info("ASR connection dropped (%s), sending the recording again", err)
                 except TimeoutError:
+                    if session_language() == "en":
+                        raise VoiceError("Speech recognition timed out") from None
                     raise VoiceError("ASR-сервис не ответил вовремя") from None
         finally:
             await self._close()
@@ -401,8 +410,11 @@ class VoiceInput:
         if size and not heard:
             await session.cancel()
             log.error("voice: %.1fs of pure silence, microphone access is probably denied", seconds)
-            self.journal.add("voice_error", detail=MIC_DENIED)
-            await self._status("error", MIC_DENIED)
+            error = MIC_DENIED
+            if session_language() == "en":
+                error = "No microphone signal. Check your input device and permissions."
+            self.journal.add("voice_error", detail=error)
+            await self._status("error", error)
             return
         await self._status("recognizing")
         try:
@@ -424,12 +436,14 @@ class VoiceInput:
         )
         text = result.text
         laughs = result.laughing is not None and result.laughing >= LAUGHING_THRESHOLD
+        english = session_language() == "en"
         if laughter(text) or (not text and laughs):
-            text = LAUGH
+            text = "(laughs)" if english else LAUGH
         elif laughs:
-            text = f"(смеясь) {text}"
+            text = f"(laughing) {text}" if english else f"(смеясь) {text}"
         if not text:
-            await self._status("notice", "Не расслышал. Удерживайте T, пока говорите")
+            await self._status("notice", "I didn't catch that. Hold T while speaking." if english else
+                               "Не расслышал. Удерживайте T, пока говорите")
             return
         details: dict[str, Any] = {
             "via": "voice", "asr": result.provider, "latency_s": round(result.latency_s, 2)

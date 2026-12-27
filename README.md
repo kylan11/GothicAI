@@ -36,7 +36,7 @@ The [launcher](docs/launcher.md) starts the game and its local services. The eng
 
 Gothic AI is experimental. Features vary by build, hardware and configured services. The [feature registry](docs/features.md) covers current behavior, optional features and how to test them.
 
-- **Play Gothic II.** You need your own copy of Gothic II Gold with Night of the Raven. The current source supports the Russian and Polish Steam editions. The default voice setup uses external services that may incur charges. For packaged builds, follow the instructions for your [release](https://github.com/kaifaty/GothicAI/releases).
+- Install Gothic II Gold with Night of the Raven through Steam in English, Polish or Russian. **English requires a build from this fork**, including its converter and launcher. Older [upstream releases](https://github.com/kaifaty/GothicAI/releases) predate English support. The default voice services may charge for use.
 - **Build from source.** The [build guide](CONTRIBUTING.md#build-and-run-the-game) covers Windows, macOS and Linux, including how to check startup without a model provider account.
 - **Create a mod or game.** Start with the [English SDK v4 guide](sdk/v4/llms.txt), [API reference](sdk/v4/api.md), [JSON Schemas](sdk/v4/schemas/index.json) and [examples](mods/examples/).
 - **Contribute.** Read the [contributor guide](CONTRIBUTING.md), browse [good first issues](https://github.com/kaifaty/GothicAI/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) or see [where help is needed](https://github.com/kaifaty/GothicAI/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22). You can run many checks without the game or paid services.

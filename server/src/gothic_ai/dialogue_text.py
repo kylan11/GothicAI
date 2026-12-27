@@ -9,6 +9,7 @@ from typing import Any
 
 from . import commands
 from .dialogue_constants import REACTION_WORDS_MAX, SVM_HINT, default_svm_events
+from .gamedata import session_language
 from .protocol import MOODS, Cue, Mood, Snapshot
 
 _MARKDOWN = re.compile(r"[*_#`~]+")
@@ -157,6 +158,13 @@ def follow_agreement(heard: str, reply: str, name: str = "") -> bool:
     names = frozenset(commands.words(name))
     if not commands.follow_request(heard, names.__contains__):
         return False
+    if session_language() == "en":
+        return bool(re.fullmatch(
+            r"(?:(?:yes|sure|all right|okay)[,.!]\s+)?(?:lead the way|"
+            r"i(?:'ll| will) (?:follow you|come with you)|"
+            r"i(?:'m| am) (?:coming|with you))[.!…]*",
+            reply.strip().lower().replace("’", "'"),
+        ))
     answer = reply.lower().replace("ё", "е").strip(" —–-")
     if (
         _FOLLOW_DELAY.search(answer)

@@ -335,7 +335,7 @@ async def test_originals_ready_before_listening_without_snapshots(tmp_path, monk
         await synth.aclose()
 
 
-@pytest.mark.parametrize("edition", ["ru", "pl"])
+@pytest.mark.parametrize("edition", ["ru", "pl", "en"])
 @pytest.mark.parametrize("clone_fails", [False, True])
 async def test_actual_snapshot_hash_replaces_or_removes_early_original(
     tmp_path, monkeypatch, caplog, clone_fails, edition,
@@ -369,7 +369,7 @@ async def test_actual_snapshot_hash_replaces_or_removes_early_original(
     svc = TtsService(synth, original_voices_dir=tmp_path)
     try:
         await svc._publish_originals()
-        if edition == "pl":
+        if edition != "ru":
             assert not svc.original_voices
         else:
             assert svc.original_voices[alias].preset == "test-expected-clone"

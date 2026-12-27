@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string_view>
 
+namespace NativeBaseCatalog { struct Profile; }
 namespace VideoData { struct Identity; }
 
 namespace BaseStore {
@@ -55,8 +56,8 @@ inline constexpr int nativeProjectionVersion=2;
 int projectionVersion(const std::filesystem::path& base);
 // Lease and verify an explicit prepared base for asset readers, without selecting a game profile.
 Selection openPreparedBase(const std::filesystem::path& base, BaseImport::Identity& identity);
-// Verify the selected native font, atlas and voice line for the stock Polish release.
-void verifyPolishMedia(const std::filesystem::path& base);
+// Verify the selected native font, atlas and voice line for editions with pinned media.
+void verifyStockMedia(const std::filesystem::path& base, const NativeBaseCatalog::Profile& profile);
 // Legacy definition artifacts are kept only in offline bases.
 bool isFullSymbolFile(const std::filesystem::path& relative);
 bool isLegacyScriptFile(const std::filesystem::path& relative);

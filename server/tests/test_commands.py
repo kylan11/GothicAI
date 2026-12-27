@@ -1,6 +1,7 @@
 import pytest
 
 from gothic_ai.commands import FORMS, follow_request, parse
+from gothic_ai.dialogue_text import follow_agreement
 
 
 def kind(text: str, names: tuple[str, ...] = ()) -> str | None:
@@ -121,3 +122,20 @@ def test_every_form_is_its_order():
     for k, forms in FORMS.items():
         for form in forms:
             assert kind(form[0].upper() + form[1:] + "!") == k, form
+
+
+def test_english_orders_require_direct_unambiguous_phrasing(monkeypatch):
+    monkeypatch.setenv("GOTHIC_DUB_LANG", "en")
+    assert kind("Cavalorn, follow me!", ("cavalorn",)) == "follow"
+    assert kind("Please wait here.") == "wait"
+    assert kind("Fall back!") == "retreat"
+    assert kind("Attack him!") == "attack"
+    for text in (
+        "Don't attack him!", "He said follow me.", "Attack?", "Attack?!", '"Attack!"',
+        "'Attack!'", "‘Attack!’", "If I say stop, wait.",
+    ):
+        assert kind(text) is None
+    assert follow_agreement("Come with me.", "I'll follow you.")
+    assert follow_agreement("Will you follow me?", "Yes, lead the way!")
+    assert not follow_agreement("Follow me!", "I'll follow you if you pay me.")
+    assert not follow_agreement("Wait here.", "Lead the way!")

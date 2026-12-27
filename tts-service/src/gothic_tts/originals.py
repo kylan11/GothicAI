@@ -1,4 +1,4 @@
-"""Voice snapshots of plot npc's from the game's own Russian speech: ~20-25 s of calm lines per character,
+"""Voice snapshots from the installed game's speech, about 20–25 seconds per character,
 for Inworld voice cloning. In the game only: shorts keep designed voices (the user, 2026-10-27).
 
 A snapshot is the character's own lines (its dialogs, its voice index), neither shouted nor whispered,
@@ -92,7 +92,8 @@ def _wav_name(name: str) -> str:
 
 def speech_index(selected: base.Base) -> dict[str, tuple[base.Base, str]]:
     """Line name -> verified native WAV; the importer already selected each sound's winner."""
-    index = selected.json("audio/audio.json")
+    directory = "content/audio/" if selected.has_file("content/audio/audio.json") else "audio/"
+    index = selected.json(directory + "audio.json")
     if index.get("format") != "gothic-audio" or index.get("version") != 1:
         raise RuntimeError("unsupported native audio index")
     out = {}
@@ -101,7 +102,7 @@ def speech_index(selected: base.Base) -> dict[str, tuple[base.Base, str]]:
             continue
         payload = index["payloads"][sound["payload"]]
         key = _wav_name(name)[:-4]
-        out[key] = (selected, "audio/" + payload["file"])
+        out[key] = (selected, directory + payload["file"])
     if not out:
         raise RuntimeError(f"no speech WAVs in base {selected.path}")
     return out
@@ -274,8 +275,10 @@ def decode_wav(raw: bytes) -> np.ndarray:
     if tag == 1 and bits == 16:
         pcm = np.frombuffer(data, dtype="<i2").reshape(-1, channels)
     elif tag == 0x11 and bits == 4:
-        if len(fmt) < 20 or block < channels * 4 or not data:
+        if len(fmt) < 20 or block < channels * 4:
             raise ValueError("invalid IMA ADPCM WAVE format")
+        if not data:  # The English JACK_JOB archive entry has a valid header and zero samples.
+            return np.empty(0, dtype=np.float32)
         per_block = struct.unpack_from("<H", fmt, 18)[0]
         blocks = []
         for start in range(0, len(data), block):
@@ -347,8 +350,10 @@ def build(cid: str, index, texts, out: Path) -> dict:
             continue
         try:
             audio = trim(decode(*index[line]))
-            if required and not len(audio):
-                raise ValueError("no speech samples")
+            if not len(audio):
+                if required:
+                    raise ValueError("no speech samples")
+                continue
         except (ValueError, OSError, KeyError, struct.error, RuntimeError) as error:
             if required:
                 raise ValueError(f"pinned original voice {cid}: cannot decode {line}: {error}") from error

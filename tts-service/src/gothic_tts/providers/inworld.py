@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from gothic_common.constants import INWORLD_CHECK_TEXT, INWORLD_LOCALES
 
 from .base import ChunkCallback, TtsError, Voice, WordsCallback
 
@@ -34,7 +35,6 @@ KEEP_WARM_S = 60.0
 CLONE_TIMEOUT = httpx.Timeout(120.0, connect=3.0)
 # warmup's check: a line for a voice that does not exist, refused before anything is spoken or billed
 CHECK_VOICE = "gothic-ai-no-such-voice"
-CHECK_TEXT = "Да."
 # Voice Design shapes the voice on a 1-30 s script in the voice's language (the shorts' English dub designs
 # en-US voices)
 PREVIEW_TEXTS = {
@@ -70,13 +70,13 @@ class InworldTTS:
         self.model = model
         self.voice = voice
         lang = os.environ.get("GAME_LANG") or os.getenv("GOTHIC_DUB_LANG", "ru")
-        self.language = language or {"pl": "pl-PL", "ru": "ru-RU"}[lang]
+        self.language = language or INWORLD_LOCALES[lang]
         self.rate = int(rate)
         self.delivery = delivery  # STABLE / BALANCED / CREATIVE (TTS-2 only)
         self.timestamps = timestamps in (True, "1", "true", "yes")
         default_cache = DEFAULT_CACHE
-        if self.language == "pl-PL":
-            default_cache = DEFAULT_CACHE.with_stem("inworld-voices-pl")
+        if self.language in ("pl-PL", "en-US"):
+            default_cache = DEFAULT_CACHE.with_stem(f"inworld-voices-{self.language[:2]}")
         self.cache = Path(cache) if cache is not None else default_cache
         self.base_url = base_url.rstrip("/")
         self.api_key_env = api_key_env
@@ -113,7 +113,7 @@ class InworldTTS:
         (404). The free voice list is no such check: an account without credits still gets it, and the
         next line paid for a 402 round trip before the fallback spoke."""
         self._start_keeper()
-        check = self._body("Tak." if self.language == "pl-PL" else CHECK_TEXT, CHECK_VOICE, "")
+        check = self._body(INWORLD_CHECK_TEXT.get(self.language, "Yes."), CHECK_VOICE, "")
         resp = await self._request("POST", "/tts/v1/voice:stream", json=check)
         status, detail = resp.status_code, resp.text
         if status == 200 or (status == 404 and "Unknown voice" in detail):

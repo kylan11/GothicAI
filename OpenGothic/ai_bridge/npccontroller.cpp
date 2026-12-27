@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <limits>
 
+#include "conversationtext.h"
 #include "game/gamehost.h"
 #include "game/inventory.h"
 #include "game/storyscripthost.h"
@@ -859,7 +860,7 @@ bool NpcController::giveItem(World& world, Npc& npc, const Action& a, std::strin
 
   if(target->isPlayer()) {
     std::string msg = name + ": ";
-    msg += count==1 ? scriptString(world,"PRINT_ITEMERHALTEN","предмет получен")
+    msg += count==1 ? scriptString(world,"PRINT_ITEMERHALTEN",AiText::choose("Item received","Otrzymano przedmiot","предмет получен"))
                     : std::to_string(count) + " " + scriptString(world,"PRINT_ITEMSERHALTEN","items");
     GameHost::inst().onPrint(msg);
     }

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from .game import GameError, GameLink
+from .gamedata import session_language
 from .protocol import PttAudioCmd
 
 log = logging.getLogger(__name__)
@@ -43,7 +44,8 @@ class Microphone:
         try:
             import sounddevice as sd
         except (ImportError, OSError) as err:
-            raise VoiceError(f"нет доступа к аудио: {err}") from err
+            message = "Audio input is unavailable" if session_language() == "en" else "нет доступа к аудио"
+            raise VoiceError(f"{message}: {err}") from err
         try:
             self._stream = sd.RawInputStream(
                 samplerate=self.rate,
@@ -56,7 +58,8 @@ class Microphone:
             self._stream.start()
         except Exception as err:  # PortAudioError and friends
             self._stream = None
-            raise VoiceError(f"микрофон не открылся: {err}") from err
+            message = "Cannot open the microphone" if session_language() == "en" else "микрофон не открылся"
+            raise VoiceError(f"{message}: {err}") from err
 
     def stop(self) -> None:
         stream, self._stream = self._stream, None

@@ -1,6 +1,9 @@
-"""Audio2Face v3.0 emotion vocabulary and validation rules shared by the AI server and launcher."""
+"""Shared speech provider settings and Audio2Face emotion vocabulary."""
 
 from __future__ import annotations
+
+INWORLD_LOCALES = {"en": "en-US", "pl": "pl-PL", "ru": "ru-RU"}
+INWORLD_CHECK_TEXT = {"en-US": "Yes.", "pl-PL": "Tak.", "ru-RU": "Да."}
 
 # Emotions accepted by Audio2Face v3.0
 A2F_EMOTIONS: frozenset[str] = frozenset(

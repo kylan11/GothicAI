@@ -90,6 +90,24 @@ def test_pcm16_wave_is_lossless():
     np.testing.assert_array_equal(decoded, expected)
 
 
+def test_empty_ima_line_is_optional_only(tmp_path, monkeypatch):
+    fmt = struct.pack("<HHIIHHHH", 0x11, 1, originals.RATE, 0, 1024, 4, 2, 2041)
+    silent, spoken = "DIA_JACK_JOB_14_02", "DIA_JACK_TEST_14_01"
+    samples = {
+        silent: originals.decode_wav(wav(fmt, b"", fact=0)),
+        spoken: np.full(2 * originals.RATE, 0.1, dtype=np.float32),
+    }
+    index = {line: (None, line) for line in samples}
+    texts = dict.fromkeys(index, "Hello.")
+    monkeypatch.setattr(originals, "decode", lambda _, line: samples[line])
+    monkeypatch.setattr(originals, "ORIGINAL_LINES", {"VLK_444_JACK": [spoken]})
+    result = originals.build("VLK_444_JACK", index, texts, tmp_path)
+    assert [entry["line"] for entry in result["lines"]] == [spoken]
+    monkeypatch.setattr(originals, "ORIGINAL_LINES", {"VLK_444_JACK": [silent]})
+    with pytest.raises(ValueError, match="no speech samples"):
+        originals.build("VLK_444_JACK", index, texts, tmp_path)
+
+
 def test_prepare_reuses_matching_base_and_rebuilds_changes(tmp_path, monkeypatch):
     game = tmp_path / "game-without-installation"
     game.mkdir()
@@ -165,25 +183,26 @@ def test_prepare_reuses_matching_base_and_rebuilds_changes(tmp_path, monkeypatch
 
 
 @pytest.mark.parametrize("export_version", [1, 2])
-def test_native_speech_reads_manifest_verified_wav(tmp_path, export_version):
+@pytest.mark.parametrize("directory", ["audio/", "content/audio/"])
+def test_native_speech_reads_manifest_verified_wav(tmp_path, export_version, directory):
     pcm = np.array([-32768, -12345, -1, 0, 1, 12345, 32767], dtype="<i2")
     fmt = struct.pack("<HHIIHH", 1, 1, originals.RATE, originals.RATE * 2, 2, 16)
     payload = wav(fmt, pcm.tobytes())
     digest = hashlib.sha256(payload).hexdigest()
-    relative = f"audio/{digest[:2]}/{digest}.wav"
+    relative = f"{directory}{digest[:2]}/{digest}.wav"
     raw_ids = [f"DIA_Addon_Saturas_Hallo_wei{ch}tdu_14_00" for ch in ("ß", "ÿ", "\x98")]
     keys = [f"DIA_ADDON_SATURAS_HALLO_WEI{ch}TDU_14_00" for ch in ("ß", "ÿ", "\x98")]
     index = {
         "format": "gothic-audio",
         "version": 1,
-        "payloads": {digest: {"file": relative.removeprefix("audio/"), "size": len(payload)}},
+        "payloads": {digest: {"file": relative.removeprefix(directory), "size": len(payload)}},
         "sounds": {
             "DIA_XARDAS_TEST_14_00.WAV": {"class": "speech", "payload": digest},
             "SOUND.WAV": {"class": "sound", "payload": digest},
             **{key + ".WAV": {"class": "speech", "payload": digest} for key in keys},
         },
     }
-    files = {relative: payload, "audio/audio.json": json.dumps(index).encode()}
+    files = {relative: payload, directory + "audio.json": json.dumps(index).encode()}
     for name, raw in files.items():
         destination = tmp_path / name
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -223,6 +242,7 @@ def test_native_speech_reads_manifest_verified_wav(tmp_path, export_version):
 
 def test_base_helper_matches_server_contract():
     import gothic_common.base as common_base
+
     import gothic_tts.base as tts_base
 
     assert tts_base.Base is common_base.Base

@@ -15,10 +15,6 @@ namespace {
 using namespace DefinitionJson;
 
 constexpr std::string_view format = "gothic-native-base-catalog";
-std::string_view encodingName(GothicText::Codepage encoding) {
-  return encoding==GothicText::Codepage::Windows1250 ? "windows-1250" : "windows-1251";
-  }
-
 uint32_t number(const Json& value) {
   require(value.IsUint(),"expected a native catalog uint32");
   return value.GetUint();

@@ -924,8 +924,10 @@ struct BaseContentContract {
     GthFont expected(oracle,page,&atlas,Tempest::Color(1.f));
     GthFont actual(loaded,page,&atlas,Tempest::Color(1.f));
     const bool polish=page==GothicText::Codepage::Windows1250;
-    const auto letters=polish ? "Łłż" : "АЯя";
-    const auto slots=polish ? std::array{0xa3u,0xb3u,0xbfu} : std::array{0xc0u,0xdfu,0xffu};
+    const bool english=page==GothicText::Codepage::Windows1252;
+    const auto letters=english ? "Aéß" : polish ? "Łłż" : "АЯя";
+    const auto slots=english ? std::array{0x41u,0xe9u,0xdfu} :
+                     polish ? std::array{0xa3u,0xb3u,0xbfu} : std::array{0xc0u,0xdfu,0xffu};
     const std::vector<std::string> samples={"", "Gothic II", "one  two three", " leading spaces",
       "line\n   indented\n", "\n", "longwordwithoutspaces", "trailing  ", letters};
     for(const float scale:{0.f,.03125f,.5f,1.f,1.25f,2.f}) {

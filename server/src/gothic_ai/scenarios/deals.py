@@ -234,8 +234,8 @@ async def contract(
     await link.debug("type", text=f"{name}, дай мне опыта.")
     ok = await _until(lambda: npc in deals.open, 30)
     window = await link.deal_window() or {}
-    polish = session_language() == "pl"
-    xp_text = "Doświadczenie +500" if polish else "Опыт +500"
+    lang = session_language()
+    xp_text = {"pl": "Doświadczenie +500", "en": "Experience +500"}.get(lang, "Опыт +500")
     check("shown_now", ok and xp_text in window.get("npc_gives", []), window)
     if not ok:
         return _logged(results)
@@ -255,7 +255,9 @@ async def contract(
     await link.debug("type", text=f"{name}, дай мне поручение.")
     ok = await _until(lambda: npc in deals.open, 30)
     window = await link.deal_window() or {}
-    wolves = "Zadanie: cel do zabicia — wilki" if polish else "Поручение: убить: волки"
+    wolves = {
+        "pl": "Zadanie: cel do zabicia — wilki", "en": "Task: kill: wolves",
+    }.get(lang, "Поручение: убить: волки")
     check("shown_task", ok and wolves in window.get("hero_gives", []), window)
     if not ok:
         return _logged(results)

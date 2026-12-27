@@ -222,10 +222,13 @@ def main() -> None:
                 with base.resolve(args.game_dir) as selected:
                     catalog = "definitions/native-catalog.json"
                     profile = selected.json(catalog).get("profile") if selected.has_file(catalog) else None
-                    os.environ["GOTHIC_DUB_LANG"] = "pl" if profile == "gothic2-notr-pl" else "ru"
+                    os.environ["GOTHIC_DUB_LANG"] = {"gothic2-notr-pl": "pl", "gothic2-notr-en": "en"}.get(
+                        profile, "ru"
+                    )
             except RuntimeError as err:
                 log.debug("Game edition unavailable: %s", err)
-        default_dir = DEFAULT_ORIGINAL_VOICES / "pl" if dub_language() == "pl" else DEFAULT_ORIGINAL_VOICES
+        dub = dub_language()
+        default_dir = DEFAULT_ORIGINAL_VOICES / dub if dub in ("pl", "en") else DEFAULT_ORIGINAL_VOICES
         if args.command == "serve":
             args.original_voices_dir = args.original_voices_dir or default_dir
         else:

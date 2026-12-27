@@ -175,6 +175,11 @@ void checkNestedStoryPrograms() {
   storygraph::decodeScriptText(text,GothicText::Codepage::Windows1250);
   check(text.symbols[0].name==word && text.symbols[0].string_values==std::vector<std::string>{"Łódź","Ăł"},
         "a Polish DAT keeps raw symbol names and decodes every literal as CP1250, even if its bytes are valid UTF-8");
+  const auto en=GothicText::Codepage::Windows1252;
+  const std::string english="Innos\x92s \x93gift\x94 \x97 \x8c\xe9\xdf";
+  const auto decoded=GothicText::fromLegacy(en,english);
+  check(decoded=="Innos’s “gift” — Œéß" && storygraph::datResourceKey(decoded,en)==english,
+        "English punctuation and resource keys round-trip through Windows-1252");
   const auto replacement=GothicText::fromLegacy(GothicText::Codepage::Windows1250,"\x83",true);
   bool ambiguous=false;
   try {

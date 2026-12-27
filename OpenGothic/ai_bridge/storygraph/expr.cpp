@@ -30,7 +30,12 @@ static ExprP make(Expr&& e) {
     case Expr::Param:   k = "p:" + std::to_string(e.index); break;
     case Expr::Local:   k = "l:" + e.name; break;
     case Expr::Call:
-      k = (e.outputKeyEncoding==GothicText::Codepage::Windows1250 ? "c/1250:" : e.outputKeyEncoding ? "c/dat:" : "c:") + e.name;
+      if(e.outputKeyEncoding==GothicText::Codepage::Windows1252)
+        k = "c/1252:" + e.name;
+      else if(e.outputKeyEncoding==GothicText::Codepage::Windows1250)
+        k = "c/1250:" + e.name;
+      else
+        k = (e.outputKeyEncoding ? "c/dat:" : "c:") + e.name;
       break;
     case Expr::Fn:      k = "F:" + e.name; break;
     case Expr::Op:      k = "o:" + e.name; break;
@@ -105,7 +110,7 @@ std::string storygraph::datResourceKey(std::string_view utf8, GothicText::Codepa
     uint16_t byte = 0x80;
     while(byte<=0xff && GothicText::codepoint(encoding,uint8_t(byte))!=cp)
       ++byte;
-    if(byte>0xff || (cp==0xfffd && encoding==GothicText::Codepage::Windows1250))
+    if(byte>0xff || (cp==0xfffd && encoding!=GothicText::Codepage::Windows1251))
       throw std::invalid_argument("character without a unique byte in the DAT resource key encoding");
     bytes.push_back(char(byte));
     }

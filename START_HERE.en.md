@@ -7,12 +7,15 @@ For Linux, see the [Linux setup guide](START_HERE.linux.en.md).
 ## Requirements
 
 - 64-bit Windows 10 or 11.
-- Gothic II Gold with Night of the Raven, installed through Steam in Russian or Polish. The installation language determines the game's text, original voices and, in builds from current `main` (not older release archives), the default AI dialogue language — speech recognition, NPC replies, subtitles and Inworld synthesis. You can override the spoken language with `game.language` or `GAME_LANG` (`ru` or `pl`), while voice samples still come from the installed dub. Full in-game Polish voice verification is tracked in [#2077](https://github.com/kaifaty/GothicAI/issues/2077).
+- Gothic II Gold with Night of the Raven installed through Steam in English, Polish or Russian.
+- The launcher detects the installation language automatically. To change only the AI conversation language, set `game.language` or `GAME_LANG` to `en`, `pl` or `ru`. Original dialogue, voice samples and saves stay with the installed edition. [Polish voice verification](https://github.com/kaifaty/GothicAI/issues/2077) is ongoing.
 - A ChatGPT subscription and an Inworld API key. Inworld recognizes player speech and voices NPCs.
 - Internet access to download Python and libraries during setup and to get NPC responses and voices during play.
 - A microphone. In **Settings → Privacy → Microphone**, enable **Allow desktop apps to access your microphone**.
 
 ## First-time setup
+
+**For English**, follow [Build and run the game](CONTRIBUTING.md#build-and-run-the-game) in this fork, including the launcher commands. The archive instructions below apply to releases. Older upstream archives lack the English importer.
 
 1. Download `GothicAI-windows-x64-….zip` and `GothicAI-windows-x64-…-tools.zip` from the same [release](https://github.com/kaifaty/GothicAI/releases). Right-click each archive, open **Properties** and select **Unblock** if available. Extract the archives into separate folders.
 2. If you have mods installed (extra `.vdf` archives under `Data`), open Command Prompt in the Gothic AI folder and run `Prepare-GothicAI-Game.cmd "full path to Gothic II"`. This creates a separate folder with links to the original archives only. Gothic AI uses that folder. The script leaves your game and mods intact and does not copy the files.

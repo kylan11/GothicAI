@@ -89,9 +89,20 @@ def test_services_get_their_settings_and_find_each_other(config, tmp_path):
     ]
     assert tts.env["INWORLD_API_KEY"] == "iw-secret"
     assert server.env["GOTHIC_DUB_LANG"] == "ru"
+    english = replace(LAYOUT, stock_program=commands.ENGLISH_STOCK_PROGRAM)
+    automatic = game(config, english, PORTS)
+    assert automatic.cwd == LAYOUT.game_home / "saves" / "en"
+    assert automatic.env["GOTHIC_DUB_LANG"] == "en" and "GAME_LANG" not in automatic.env
+    assert all(p.env["GOTHIC_DUB_LANG"] == "en" for p in services(config, english, PORTS, tmp_path))
     polish = replace(LAYOUT, stock_program=commands.POLISH_STOCK_PROGRAM)
     automatic = game(config, polish, PORTS)
     assert automatic.env["GOTHIC_DUB_LANG"] == "pl" and "GAME_LANG" not in automatic.env
+    config.set("game.language", "en")
+    engine = game(config, polish, PORTS)
+    assert engine.cwd == LAYOUT.game_home / "saves" / "pl"
+    for proc in [engine, *services(config, polish, PORTS, tmp_path)]:
+        assert proc.env["GOTHIC_DUB_LANG"] == "pl"
+        assert proc.env["GAME_LANG"] == "en"
     config.set("game.language", "ru")
     engine = game(config, polish, PORTS)
     assert engine.env["GOTHIC_DUB_LANG"] == "pl" and engine.env["GAME_LANG"] == "ru"

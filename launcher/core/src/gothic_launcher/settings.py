@@ -69,7 +69,7 @@ class _Section(BaseModel):
 
 
 class GameSettings(_Section):
-    language: Literal["ru", "pl"] | None = Field(
+    language: Literal["ru", "pl", "en"] | None = Field(
         None, title="Язык разговора", description="Пусто: язык издания Gothic II"
     )
     dir: Path | None = Field(

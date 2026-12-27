@@ -32,6 +32,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -105,6 +106,8 @@ def _up(args: argparse.Namespace, session: SessionFile) -> int:
     if sys.platform == "linux":
         print(f"server health: http://127.0.0.1:{ports.server}/health", flush=True)
     if args.no_game:
+        if layout.stock_program is None and layout.standalone_game is None:
+            layout = replace(layout, stock_program=checks.preview_program(config))
         print(f"the game connects to ws://127.0.0.1:{ports.server} (its default)")
     game_proc = None if args.no_game else game(config, layout, ports, save=save, new=args.new)
     sup = Supervisor(

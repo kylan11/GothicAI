@@ -6,11 +6,15 @@ Status: L1–L3 steps are made by 2026-10-11, the launcher is used by  `Gothic A
 
 V `secrets.toml` can be stored `tripo_api_key` generator 3D-models Tripo. To start the game, this key is not necessary.
 
-The launcher uses the installed Russian or Polish edition for speech recognition and Inworld synthesis. Override the spoken language with `game.language` or `GAME_LANG` (`ru` or `pl`). Voice samples still come from the installed dub. Polish snapshots use `voices/original/pl`; the Russian snapshot directory stays compatible with existing installs. Inworld STT supports Polish. Voxtral skips unsupported languages and requires a Polish-capable fallback.
+Speech recognition, AI replies, subtitles and Inworld synthesis follow the installed Steam edition. To override the language of AI conversations, set `game.language` or `GAME_LANG`. The available languages are English (`en`), Polish (`pl`) and Russian (`ru`). Clear the override to restore automatic detection. Inworld supports all three. Voxtral needs a fallback for Polish.
+
+Voice samples always come from the installed dub. English and Polish samples have separate subdirectories under `voices/original`. Russian samples stay in the original directory.
 
 On Mac, app `Gothic AI.app`, and on Ryzen Linux application Tauri runs the Python core and it's ASR, TTS, AI server and game. The window on both systems shows settings, service readiness and log, allows you to log into ChatGPT through the system browser, select the game folder and check the microphone. The kernel selects free ports, waits for `/health` services, and stops its processes after quitting the game or launcher. Settings – `~/.config/gothic-ai/settings.toml`, keys – separate `secrets.toml`, input ChatGPT – separate `chatgpt.json`. Logs Mac remain `~/Library/Logs/GothicAI/`, Linux - `~/.local/state/gothic-ai/logs/`.
 
-`game.dir` it can only point to the catalog with settings. With the ready base, `gothic-launcher check` shows its fingerprint. For the v10 directory, the launcher compares the profile, encoding, GOTHIC.DAT and MENU.DAT records and the selected library OU. At the Polish base, he also checks the selected font, its texture and Lobart's original voiceover. Ready-made Russian databases v8 and v9 still have a text check subtitles. At the first launch on the original installation, the launcher compares the available DAT and OU with a known edition. For the Polish original, the master allows you to continue and informs you that he will check the font and speech in the preparation of the base. The rules for the preparation of the base are given in [importation](asset-migration.md).
+The first import identifies the edition from the game scripts, menus and dialogue library. English and Polish installations also need matching fonts and a voice recording from Lobart. These checks stay pending until [conversion](asset-migration.md) finishes.
+
+Once the base is ready, `game.dir` can point to the settings folder alone. Run `gothic-launcher check` to see the selected base fingerprint. The launcher checks the edition and encoding in the native catalog against the selected scripts and dialogue. Older Russian bases still use a subtitle check.
 
 Supported versions of the directory specify a `native-catalog-version.txt` file next to the binary. The first line indicates the current version, the second - the minimum compatible. An old file with one line sets the exact version.
 
@@ -161,7 +165,7 @@ The kernel works without a window: `gothic-launcher up` prepares the base and pi
    - always with `--no-console`, `--port`, `--game-dir`, `--llm`, and `--model`;
    -  `--asr-url` and `--tts-url` when voice and voice are enabled, otherwise with `--no-voice` and `--no-tts`.
 4. Game's on the run:
-   - default work folder — `~/.local/share/gothic-ai/game/`. The Polish edition uses the `saves/pl/` subdirectory in the selected work folder, so its normal and fast saves, `Gothic.ini` and `log.txt` are stored separately;
+   - The default game folder is `~/.local/share/gothic-ai/game/`. English and Polish keep their saves, settings and logs under `saves/en/` and `saves/pl/` respectively. Switching the conversation language leaves these paths unchanged.
    - flags `-g <папка игры>` and `GOTHIC_AI_URL`;
    - `OPENGOTHIC_TEXTURES`, if there are clear textures of characters in `~/.local/share/gothic-ai/hd-textures/textures` (`scripts/hd-textures.sh`);
    - "Continue" selects the latest save of a supported version for the current edition program Gothic II. Preservations without publication mark are available in the Russian version. After the first preparation, the launcher compares the choice by ready base. For independent games, a compatible version of saving is enough;
@@ -197,7 +201,7 @@ When you first run the kernel suggests taking values from `.env` to the root of 
 ## Window
 
 **Master of the first launch.**
-1. **Game.** Launcher searches for the game in Steam (`libraryfolders.vdf`) libraries or asks for a folder. The master checks the archives of the addon "Night of the Raven", scripts and subtitles of the supported edition. After the first preparation of the Polish installation, he also checks the source font, texture of letters and Lobart’s voice.
+1. Select the Steam installation or enter its path. The launcher checks the Night of the Raven archives, scripts and subtitles. It checks the font and Lobart's voice after preparing an English or Polish installation.
 2. **Brain NPC.** Sign "in via ChatGPT"(button into the) browser or key API. The "Check" button sends one line to Xardas and shows the delay.
 3. **Player's voice.** Options: off, Inworld (default), Voxtral on your server, ChatGPT, key OpenAI. Default spare — ChatGPT. The Inworld common key field is shown for recognition and voiceover when selected Inworld;  Voxtral address – only when selected by primary or backup recognition. Microphone selection and level indicator. The "Say a Phrase" button shows the recognized text.
 4. **Voiceover NPC.** Options: subtitles only, Inworld, VoxCPM2 on your server. Button "Listen to Xardas".
@@ -214,6 +218,8 @@ When you first run the kernel suggests taking values from `.env` to the root of 
 **Icon** —  YouTube channel logo: red wax printing from our "G".  48 px – photo of printing on parchment, as on a channel avatar;  16–32 px – flat print from a brandbook on the same parchment. Tile holds a macOS: 824 px grid with 184 rounded on canvas 1024. In the Mac menu bar – template: print silhouette with cut "G", in the Linux tray – color flat printing. All files `src-tauri/icons/` collector [`icons-src/build.py`](../launcher/app/icons-src/build.py) from two sources next to him; team at the beginning of the script.
 
 ## Plan and log
+
+2026-12-27. Added automatic detection of the English Steam edition, Windows-1252 import and separate English save slots. The conversation language also controls the microphone prompts and trade window.
 
 2026-12-06. The launcher opens the settings with the Tripo key and saves it when writing the other settings.
 

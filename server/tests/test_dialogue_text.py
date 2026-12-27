@@ -411,7 +411,7 @@ def test_npc_dialog_key():
     assert npc_dialog_key("PC_Hero") == "HERO"
 
 
-@pytest.mark.parametrize(("lang", "spoken"), [("ru", "Russian"), ("pl", "Polish")])
+@pytest.mark.parametrize(("lang", "spoken"), [("ru", "Russian"), ("pl", "Polish"), ("en", "English")])
 def test_persona_prompt_contains_samples_and_is_deterministic(monkeypatch, lang, spoken):
     monkeypatch.setenv("GAME_LANG", lang)
     samples = pick_samples([f"Реплика номер {i}, достаточно длинная для образца." for i in range(100)], n=5)

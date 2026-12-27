@@ -23,6 +23,8 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .gamedata import session_language
+
 # the forms of each order, as speech recognition writes them (no "ё"); plural forms for a group
 FORMS: dict[str, tuple[str, ...]] = {
     "follow": (
@@ -96,6 +98,33 @@ FORMS: dict[str, tuple[str, ...]] = {
     "dismiss": ("свободен", "свободна", "свободны", "можешь идти", "можете идти", "иди по своим делам"),
 }
 KINDS = tuple(FORMS)
+
+_ENGLISH = {
+    "follow": ("follow me", "come with me", "will you follow me", "can you come with me"),
+    "come": ("come here", "come to me"),
+    "halt": ("stop", "halt"),
+    "wait": ("wait", "wait here", "stay here", "hold position"),
+    "attack": ("attack", "attack him", "attack her", "attack them"),
+    "retreat": ("retreat", "fall back"),
+    "draw": ("draw your weapon", "draw weapons"),
+    "sheathe": ("sheathe your weapon", "put your weapon away"),
+    "dismiss": ("you can go", "stop following me"),
+}
+_ENGLISH_ORDERS = {phrase: kind for kind, phrases in _ENGLISH.items() for phrase in phrases}
+
+
+def _english_order(text: str, is_name: Callable[[str], bool]) -> Order | None:
+    if any(mark in text for mark in ('"', "'", "«", "»", "“", "”", "‘", "’")):
+        return None
+    rest = words(text)
+    while rest and (rest[0] in ("hey", "please") or is_name(rest[0])):
+        rest.pop(0)
+    phrase = " ".join(rest)
+    kind = _ENGLISH_ORDERS.get(phrase)
+    if not kind or (kind != "follow" and "?" in text):
+        return None
+    return Order(kind, phrase, text)
+
 
 # what the conversational model is told the hero ordered (orders.py)
 SAID = {
@@ -174,6 +203,9 @@ def follow_request(text: str, is_name: Callable[[str], bool] = lambda w: False) 
     Only the opening may be words of address; if the whole phrase is not a request, its last sentence
     is checked by the same rules. Reported speech anywhere or quotation marks reject the whole phrase.
     """
+    if session_language() == "en":
+        order = _english_order(text, is_name)
+        return order is not None and order.kind == "follow"
     rest = words(text)
     if any(mark in text for mark in ('"', "«", "»")) or any(
         w in (
@@ -255,6 +287,8 @@ def parse(text: str, is_name: Callable[[str], bool] = lambda w: False) -> Order 
     """The order in the hero's phrase, if it is one (see the module's doc). `is_name`: whether a word is
     the name of someone around, said to call him ("Горн, за мной!"). Only follow requests may be
     questions; other questions ("Сюда?") are not orders."""
+    if session_language() == "en":
+        return _english_order(text, is_name)
     if follow_request(text, is_name):
         return Order("follow", "замной", text)
     if text.rstrip().endswith("?"):

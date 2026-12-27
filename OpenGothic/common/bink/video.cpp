@@ -1570,12 +1570,12 @@ void Video::readDcs(BitStream& gb, Bundle& b, int start_bits, int has_sign) {
           v2 = (v2 ^ sign) - sign;
           }
         v += v2;
-        *dst++ = int16_t(v);
         if(v < -32768 || v > 32767) {
           char buf[128]={};
           std::snprintf(buf,sizeof(buf),"DC value went out of bounds: %d", v);
-          throw VideoDecodingException(buf);
+          throw RecoverableVideoError(buf,gb.position());
           }
+        *dst++ = int16_t(v);
         }
       } else {
       for(int j = 0; j < len2; j++)

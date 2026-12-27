@@ -304,6 +304,18 @@ async def test_voice_designed_in_its_language(api, tmp_path, monkeypatch) -> Non
         await polish.aclose()
 
 
+async def test_english_dub_selects_english_voice_cache_and_warmup(api, monkeypatch):
+    monkeypatch.setenv("GOTHIC_DUB_LANG", "en")
+    provider = InworldTTS(keep_warm=0, transport=httpx.MockTransport(api))
+    try:
+        assert provider.cache.name == "inworld-voices-en.json"
+        await provider.warmup()
+        body = api._streams()[-1]
+        assert body["language"] == "en-US" and body["text"] == "Yes."
+    finally:
+        await provider.aclose()
+
+
 async def test_voice_cloned_from_a_recording_speaks_the_providers_language(api, tmp_path) -> None:
     """The shorts' English dub: a Russian recording cloned once, its lines said in English; another
     recording is another clone; a refused sample is an error, not a designed voice."""

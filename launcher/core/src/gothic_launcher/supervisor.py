@@ -186,8 +186,8 @@ class Supervisor:
                     except RuntimeError as error:
                         self.on_event(Event("prepare", "failed", str(error)))
                         return 1
-                    for service in self.services:
-                        service.env["GOTHIC_DUB_LANG"] = stock_language(program)
+                    for proc in [self.game, *self.services]:
+                        proc.env["GOTHIC_DUB_LANG"] = stock_language(program)
                     self.game = replace(self.game, cwd=stock_game_home(self.game.cwd, program))
                     if self.continue_after_prepare:
                         slot = latest_save(self.game.cwd, program)

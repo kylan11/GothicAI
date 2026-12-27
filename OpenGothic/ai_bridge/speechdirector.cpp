@@ -10,6 +10,7 @@
 
 #include "base64.h"
 #include "game/bodycontroller.h"
+#include "conversationtext.h"
 #include "game/gamehost.h"
 #include "game/storyscripthost.h"
 #include "jsonread.h"
@@ -432,14 +433,14 @@ void SpeechDirector::onChatStatus(World& world, const rapidjson::Value& msg) {
     return;
   if(status=="thinking") {
     if(thinkingNpc!=nullptr)
-      chat->setStatus(std::string(thinkingNpc->displayName()) + " думает...");
+      chat->setStatus(std::string(thinkingNpc->displayName()) + AiText::choose(" is thinking..."," myśli..."," думает..."));
     }
   else if(status=="recognizing")
-    chat->setStatus("Распознаю речь...");
+    chat->setStatus(AiText::choose("Transcribing speech...","Rozpoznawanie mowy...","Распознаю речь..."));
   else if(status=="notice" || status=="error") {
     chat->setPartial("");
     const auto detail = std::string(JsonRead::str(msg,"detail"));
-    chat->setStatus(status=="error" ? "Ошибка: " + detail : detail);
+    chat->setStatus(status=="error" ? AiText::choose("Error: ","Błąd: ","Ошибка: ") + detail : detail);
     }
   else
     chat->setStatus("");
@@ -466,7 +467,7 @@ void SpeechDirector::onTranscript(const rapidjson::Value& msg) {
   chat->setStatus("");
   if(text.empty())
     return;
-  std::string who = "Ты";
+  std::string who = AiText::choose("You","Ty","Ты");
   const auto  to  = JsonRead::str(msg,"to_name");
   Bench::aiHeard(text,to);
   if(!to.empty())
@@ -520,7 +521,7 @@ void SpeechDirector::ensureChat() {
   chat->onPttStart  = [this]() { sendPtt("ptt_start"); };
   chat->onPttStop   = [this]() {
     sendPtt("ptt_stop");
-    chat->setStatus("Распознаю речь...");
+    chat->setStatus(AiText::choose("Transcribing speech...","Rozpoznawanie mowy...","Распознаю речь..."));
     };
   chat->onPttCancel = [this]() { sendPtt("ptt_cancel"); };
   chat->canDeal     = [this]() {
@@ -617,7 +618,7 @@ bool SpeechDirector::canSpeak() const {
   if(pl==nullptr || host.isPaused() || host.isInDialog() || pl->isDown())
     return false;
   if(!isConnected()) {
-    host.onPrint("ИИ-сервер не подключён");
+    host.onPrint(AiText::choose("AI server disconnected","Brak połączenia z serwerem AI","ИИ-сервер не подключён"));
     return false;
     }
   return true;

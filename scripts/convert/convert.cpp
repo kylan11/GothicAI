@@ -36,7 +36,7 @@
 //       The dialog line library (OU.BIN/OU.DAT) of every engine, server and storygraph choice as
 //       WorldData ZenFile records of kind cutscene_library (common/outputunits.h); the import fails
 //       when the server's native message view differs from its original scanner.
-//   content-convert outputunits-file <OU.BIN|OU.DAT> <record.json> [windows-1250|windows-1251]
+//   content-convert outputunits-file <OU.BIN|OU.DAT> <record.json> [windows-1250|windows-1251|windows-1252]
 //       One external library to a native record, e.g. for storygraph --ou. Import only.
 //   content-convert audio|verify-audio <gothic dir> <dir>
 //       Every .WAV/.OGG request of the runtime VFS copied byte for byte (common/audiodata.h);
@@ -225,8 +225,8 @@ void prepareProgramProjection(const fs::path& source, const fs::path& output, Pr
   require(stock.has_value(),"projection requires a supported stock game, menu and dialogue set");
   const auto* game=stock->game;
   const auto* sourceProfile=stock->profile;
-  if(native && sourceProfile==&NativeBaseCatalog::polish)
-    BaseStore::verifyPolishMedia(base);
+  if(native)
+    BaseStore::verifyStockMedia(base,*sourceProfile);
 
   std::string sourceManifest;
   const auto manifest=fixtureJson(base/"base-files.json",&sourceManifest);
@@ -599,7 +599,7 @@ int selfTest() {
   foreignFont.glyphs.resize(256);
   FontData::writeFont(foreignFont,foreignFont.name,media/"content/fonts/FONT_OLD_10_WHITE.FNT.json");
   std::string reason;
-  try { BaseStore::verifyPolishMedia(media); } catch(const std::runtime_error& e) { reason=e.what(); }
+  try { BaseStore::verifyStockMedia(media,NativeBaseCatalog::polish); } catch(const std::runtime_error& e) { reason=e.what(); }
   require(reason.find("incompatible media: content/fonts/FONT_OLD_10_WHITE.FNT.bin")!=std::string::npos,
           "Polish font selection accepted another glyph table under the original name");
   }
@@ -749,6 +749,9 @@ int selfTest() {
   require(BaseImport::convertOutputUnitsFile(ouFile,dir/"ou-file-pl.json",GothicText::Codepage::Windows1250)==0 &&
           OutputUnits::messagesInArchiveOrder(OutputUnits::readLibrary(dir/"ou-file-pl.json")).back()->text=="�ą nested\xC2\xA0",
           "Polish single-file OU conversion must decode Windows-1250 before serializing Unicode");
+  require(BaseImport::convertOutputUnitsFile(ouFile,dir/"ou-file-en.json",GothicText::Codepage::Windows1252)==0 &&
+          OutputUnits::messagesInArchiveOrder(OutputUnits::readLibrary(dir/"ou-file-en.json")).back()->text=="˜¹ nested\xC2\xA0",
+          "English single-file OU conversion must decode Windows-1252");
   fs::resize_file(record,fs::file_size(record)-2);
   rejected = false;
   try { OutputUnits::readLibrary(record); } catch(const std::exception&) { rejected = true; }
@@ -1070,8 +1073,17 @@ int selfTest() {
   require(!ProgramData::stockSelection(programs,units),"Polish programs accepted Russian dialogue");
   units.sources[0].sha256=BaseImport::sha256("unverified Polish dialogue");
   require(!ProgramData::stockSelection(programs,units),"Polish programs accepted unknown dialogue");
+  const auto& en=NativeBaseCatalog::english;
+  programs.sources[0].recordSha256=en.gameSha256;
+  programs.sources[1].recordSha256=en.menuSha256;
+  require(!ProgramData::stockSelection(programs,units),"English programs accepted unknown dialogue");
+  units.sources[0].sha256=en.outputUnitSha256;
+  const auto english=NativeBaseCatalog::prepare(programs,units);
+  require(english.profile==&en && english.profile->textEncoding==GothicText::Codepage::Windows1252,
+          "English programs and dialogue select Windows-1252");
   programs.sources[0].recordSha256=ru.gameSha256;
   programs.sources[1].recordSha256=ru.menuSha256;
+  require(!ProgramData::stockSelection(programs,units),"Russian programs accepted English dialogue");
   }
   units.sources[0].sha256=BaseImport::sha256("custom Russian dialogue");
   const auto custom=NativeBaseCatalog::prepare(programs,units);
@@ -1632,7 +1644,8 @@ int main(int argc, char** argv) {
       if(args.size()==4) {
         if(args[3]=="windows-1250") encoding=GothicText::Codepage::Windows1250;
         else if(args[3]=="windows-1251") encoding=GothicText::Codepage::Windows1251;
-        else throw std::runtime_error("outputunits-file expects windows-1250 or windows-1251");
+        else if(args[3]=="windows-1252") encoding=GothicText::Codepage::Windows1252;
+        else throw std::runtime_error("outputunits-file expects windows-1250, windows-1251 or windows-1252");
         }
       return BaseImport::convertOutputUnitsFile(path(1),path(2),encoding);
       }
@@ -1721,7 +1734,7 @@ int main(int argc, char** argv) {
                  "       content-convert npc-snapshot|verify-npc-snapshot <ready base> <dir>\n"
                  "       content-convert programs|verify-programs <gothic dir> <dir>\n"
                  "       content-convert outputunits|verify-outputunits <gothic dir> <dir>\n"
-                 "       content-convert outputunits-file <OU.BIN|OU.DAT> <record.json> [windows-1250|windows-1251]\n"
+                 "       content-convert outputunits-file <OU.BIN|OU.DAT> <record.json> [windows-1250|windows-1251|windows-1252]\n"
                  "       content-convert audio|verify-audio <gothic dir> <dir>\n"
                  "       content-convert music|verify-music <gothic dir> <dir>\n"
                  "       content-convert videos|verify-videos <gothic dir> <dir>\n"

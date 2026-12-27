@@ -17,5 +17,5 @@ def session_language() -> str:
 
 def speech_instruction() -> str:
     tag = session_language()
-    language = {"ru": "Russian", "pl": "Polish"}.get(tag, tag)
+    language = {"ru": "Russian", "pl": "Polish", "en": "English"}.get(tag, tag)
     return f"Write every spoken line in {language}, including dialogue returned in tool arguments."
