@@ -32,6 +32,7 @@ from .protocol import (
     NpcViews,
     PttCancel,
     PttStart,
+    PttStop,
     Session,
     Snapshot,
     SvmLine,
@@ -59,6 +60,8 @@ class DialogueSvmMixin:
                     started.set()
             case PttStart():
                 self.prewarm_listeners(msg.focus)  # while he speaks
+            case PttStop():
+                self._ptt_held = False
             case PttCancel():
                 self._cancel_ptt_warm()
             case NpcDied():

@@ -70,6 +70,26 @@ def test_a_base_imported_earlier_has_the_people_too(tmp_path):
     assert WorldPack.from_dir(tmp_path / "ai", game_id="base_gothic").people == {}
 
 
+def test_imported_stock_backgrounds_follow_the_server_and_yield_to_mods(tmp_path):
+    root = tmp_path / "ai"
+    root.mkdir()
+    symbol = "NONE_100_XARDAS"
+    old = {"biographies": {symbol: "Old text."}}
+    (root / "prompts.json").write_text(json.dumps(old))
+    assert WorldPack.from_dir(root, game_id="base_gothic").biographies == old["biographies"]
+    (tmp_path / "base-files.json").write_text("{}")
+    stock = WorldPack.from_dir(root, game_id="base_gothic")
+    assert stock.biographies == WorldPack.default().biographies
+    (root / "world.json").write_text(json.dumps({"id": "base_gothic", "is_gothic_default": True}))
+    assert WorldPack.from_dir(tmp_path).biographies == stock.biographies
+    assert WorldPack.from_dir(root, game_id="other").biographies == old["biographies"]
+    overlay = tmp_path / "mod"
+    overlay.mkdir()
+    (overlay / "prompts.json").write_text(json.dumps({"biographies": {symbol: "Mod text."}}))
+    assert stock.with_overlays([overlay]).biographies[symbol] == "Mod text."
+    assert json.loads((root / "prompts.json").read_text()) == old
+
+
 def test_an_overlay_adds_changes_and_drops_people(tmp_path):
     (tmp_path / "people.json").write_text(json.dumps(
         {"people": {"RANGER": ["M:RANGER_WOODS", "M:RANGER_TOWN"], "DIEGO": None, "BAD": "M:ONE"}}

@@ -44,7 +44,7 @@ uv run --project launcher/core gothic-launcher config set llm.base_url http://12
 uv run --project launcher/core gothic-launcher config set llm.model my-model
 ```
 
-For loopback addresses, GothicAI requests one token during startup to load the model. When you hold T and look at an NPC, the server asks the model to read that NPC's background, history and last known situation. It discards the warmup reply and any actions. On release it checks the world again and sends your question to the NPC you are looking at. The first reply can still take longer if the model unloaded while you were playing.
+For loopback addresses, GothicAI requests one token during startup to load the model. When you look at a new NPC within eight metres, the server starts preparing the character's background and conversation history. Pressing T reuses that work or starts it if you spoke immediately. Later turns can also use the last known situation to warm the model. The server discards all warmup output. On release it checks the world again and answers your actual question. Looking at an NPC can load an idle local model, and the first reply can still take longer while it loads.
 
 To use a personal Claude subscription instead, install Claude Code and sign in with `claude auth login`. Check the account with `claude auth status`. Clear the local model override so the launcher uses Haiku 4.5.
 

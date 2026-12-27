@@ -274,6 +274,8 @@ class DialogueManager(
         self.quick_first_s, self.quick_idle_s = QUICK_FIRST_S, QUICK_IDLE_S
         self._prewarms: dict[str, asyncio.Task[None]] = {}  # npc -> filling the quick model's cache
         self._ptt_warm: asyncio.Task[None] | None = None
+        self._warm_focus: str | None = None
+        self._ptt_held = False
         self._prewarm_history: dict[str, list[Message]] = {}  # pending or warmed histories
         self._quick_slots: dict[str, int] = {}
         self._quick_used: dict[str, int] = {}

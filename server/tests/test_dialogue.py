@@ -3119,6 +3119,76 @@ async def test_surrender_probe_keeps_its_deadline_when_the_request_swallows_the_
     await _until(lambda: dialogue._quick_busy[slot] == 0)
 
 
+async def test_local_focus_starts_once_and_ptt_keeps_the_pending_request():
+    llm = FakeBackend(first=60)
+    llm.warm_on_ptt = True
+    fake = FakeGame()
+    view = {"npc": HILDA, "name": "Hilda",
+            "hero": {"id": "PLAYER", "name": "Hero", "distance": 900, "focus": HILDA}}
+    async with connected(fake) as link:
+        dm = DialogueManager(link, llm, PersonaProvider(None))
+        await fake.push_views(view)
+        await _until(lambda: dm._focus == HILDA)
+        assert not llm.calls and HILDA not in dm.conversations
+        view["hero"]["distance"] = 100
+        await fake.push_views(view)
+        await _until(lambda: llm.calls)
+        warm = dm._ptt_warm
+        assert llm.max_token_limits == [1]
+        await fake.push_views(view)
+        await fake.send(type="ptt_start", focus=HILDA)
+        await _until(lambda: dm._ptt_held)
+        await fake.push_views()
+        await _until(lambda: dm._focus is None)
+        assert dm._ptt_warm is warm and not warm.done()
+        assert not dm.conversations[HILDA].history and not fake.said
+        await fake.send(type="ptt_cancel")
+        await _until(warm.cancelled)
+        assert len(llm.calls) == 1
+
+
+async def test_empty_recording_does_not_block_preparing_the_next_npc():
+    llm = FakeBackend(delay=0)
+    llm.warm_on_ptt = True
+    fake = FakeGame()
+    async with connected(fake) as link:
+        dm = DialogueManager(link, llm, PersonaProvider(None))
+        await fake.roster({"id": XARDAS, "name": "Xardas", "distance": 100})
+        await fake.send(type="ptt_start", focus=XARDAS)
+        await _until(lambda: llm.calls)
+        await fake.send(type="ptt_stop", focus=XARDAS)
+        await fake.push_views({"npc": HILDA, "name": "Hilda",
+                               "hero": {"id": "PLAYER", "name": "Hero", "distance": 100, "focus": HILDA}})
+        await _until(lambda: len(llm.calls) == 2)
+        assert dm._warm_focus == HILDA and not dm._ptt_held
+        assert "Hilda" in llm.calls[-1][0] and not fake.said
+
+
+async def test_local_focus_yields_to_another_npc_and_never_interrupts_a_reply():
+    llm = FakeBackend(first=60)
+    llm.warm_on_ptt = True
+    dm = DialogueManager(GameLink(SimpleNamespace(send=AsyncMock())), llm, PersonaProvider(None))
+    dm._nearby.update({XARDAS: ("Xardas", 100), HILDA: ("Hilda", 110)})
+    dm._focus = XARDAS
+    dm._prewarm_focus()
+    await _until(lambda: llm.calls)
+    first = dm._ptt_warm
+    dm._focus = HILDA
+    dm._prewarm_focus()
+    await _until(lambda: first.cancelled() and len(llm.calls) == 2)
+    assert "Hilda" in llm.calls[-1][0]
+    dm._focus = None
+    dm._prewarm_focus()
+    assert dm._ptt_warm is None
+    turn = dm.say_as_player(XARDAS, "Hello.")
+    await _until(lambda: len(llm.calls) == 3)
+    dm._focus = HILDA
+    dm._prewarm_focus()
+    assert dm._ptt_warm is None
+    turn.cancel()
+    await asyncio.gather(turn, return_exceptions=True)
+
+
 async def test_local_ptt_caches_only_known_focus_and_never_acts():
     class Quest(HiddenQuestTool):
         def tools(self, npc):

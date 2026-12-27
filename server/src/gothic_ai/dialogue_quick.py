@@ -30,15 +30,28 @@ class DialogueQuickMixin:
     def _prewarm_focus(self) -> None:
         """Open a nearby focused npc without a turn; repeated views reuse its unchanged history."""
         npc = self._focus
-        if (
-            npc not in self._nearby
-            or self._distance(npc) > PREWARM_CM
-            or not hasattr(self.quick, "prewarm")
-        ):
+        if npc not in self._nearby or self._distance(npc) > PREWARM_CM:
+            npc = None
+        if getattr(self.llm, "warm_on_ptt", False):
+            self._warm_local_focus(npc)
+        if npc is None or not hasattr(self.quick, "prewarm"):
             return
         conv = self.open(npc, self._nearby[npc][0], warm=False)
         if self._prewarm_history.get(npc) != conv.history:
             self.prewarm(npc)
+
+    def _warm_local_focus(self, npc: str | None) -> None:
+        """Start the first prompt on focus without interrupting an active recording or reply."""
+        if self._ptt_held or npc == self._warm_focus:
+            return
+        self._cancel_ptt_warm()
+        if npc is None or self._svm_down.get(npc):
+            return
+        if any(c.reply is not None and not c.reply.done() for c in self.conversations.values()):
+            return
+        conv = self.open(npc, self._nearby[npc][0], warm=False)
+        if not conv.warm_situation:
+            self._start_local_warm(conv)
 
     def prewarm(self, npc: str) -> None:
         """Fill one of the quick model's three slots for a nearby focused npc, recent partner or fighter.
@@ -84,29 +97,38 @@ class DialogueQuickMixin:
         """Push-to-talk warms up to three npc's: the focused one (even before a first conversation)
         and the nearest recent partners or fighters. Focus goes last, freshest in the three slots."""
         focus = focus.upper() if focus else None
-        self._cancel_ptt_warm()
+        reuse = focus == self._warm_focus and self._ptt_warm is not None
+        if not reuse:
+            self._cancel_ptt_warm()
         local = getattr(self.llm, "warm_on_ptt", False)
+        self._ptt_held = local
         can_warm = local or hasattr(self.quick, "prewarm")
         if focus in self._nearby and focus not in self.conversations and can_warm:
             self.open(focus, self._nearby[focus][0], warm=False)
         if focus in self.conversations:
             self._open_ahead(focus)  # though it has not talked lately: the words to it are on their way
-            if local:
-                task = asyncio.create_task(self._warm_dialogue(self.conversations[focus]))
-                self._ptt_warm = task
-                self._background.add(task)
-                task.add_done_callback(self._background.discard)
+            if local and not reuse:
+                self._start_local_warm(self.conversations[focus])
         candidates = self._warm_candidates(focus)
         for npc in candidates:
             self._start_prewarm(self.conversations[npc], candidates)
 
+    def _start_local_warm(self, conv: Conversation) -> None:
+        self._warm_focus = conv.npc
+        task = asyncio.create_task(self._warm_dialogue(conv))
+        self._ptt_warm = task
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
     def _cancel_ptt_warm(self) -> None:
+        self._ptt_held = False
+        self._warm_focus = None
         if self._ptt_warm is not None:
             self._ptt_warm.cancel()
             self._ptt_warm = None
 
     async def _warm_dialogue(self, conv: Conversation) -> None:
-        """Cache the likely prompt while the player speaks. The real turn reads the world again."""
+        """Prime the local model without acting. The real turn reads the world again."""
         try:
             offered = self._offered(conv.npc)
             messages = conv.history
@@ -120,6 +142,8 @@ class DialogueQuickMixin:
                 async for _ in events:
                     pass
         except (LLMError, TimeoutError) as err:
+            if self._ptt_warm is asyncio.current_task():
+                self._ptt_warm = None  # retry on the key press, never on every view
             log.debug("%s: local prompt warmup skipped: %s", conv.npc, err)
 
     def _open_ahead(self, npc: str) -> None:

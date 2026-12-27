@@ -471,6 +471,10 @@ class WorldPack:
         far_fight = _merge_far_fight({}, _read_json(root / "far_fight.json"))
         svm_events = _merge_svm_events({}, _read_json(root / "svm_events.json"))
         prompts = _merge_prompts({}, _read_json(root / "prompts.json"))
+        stock = (game_id.strip() or meta.game_id).lower() in GOTHIC_GAME_IDS
+        if stock and meta.is_gothic_default and (root.parent / "base-files.json").is_file():
+            # Stock imports are sealed. Use the server's current backgrounds before applying mods.
+            prompts["biographies"] = dict(default_prompts()["biographies"])
         _extract_persona_extras(prompts, biographies, traits, habits)
 
         base_voices = (

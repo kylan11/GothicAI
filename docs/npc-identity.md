@@ -2,6 +2,8 @@
 
 ## How it works now
 
+The server supplies current backgrounds for a stock Gothic II import. An existing installation picks up profile changes without rebuilding or editing the sealed import. Mods can override them in `ai/characters.json` or `ai/prompts.json`. Standalone games keep their own profiles.
+
 The game often gives one character a separate script name in every world, and memory is stored by script name. The server joins these names, so a character met in one region continues the acquaintance in another.
 
 The [backgrounds](../server/src/gothic_ai/gamedata/prompts.json) describe a character's role at a particular stage of the story. [PersonaProvider](../server/src/gothic_ai/persona.py) selects one biography by script name and includes the personality card and available speech examples. A novice on gate duty can have a different background later at sea. Neither profile belongs to everyone with the same display name.
