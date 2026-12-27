@@ -90,7 +90,9 @@ The local profile uses Voxtral to transcribe your voice and VoxCPM2 to speak NPC
 
 The launcher starts one server on a free loopback port and stops it when the session ends. Leave `voice.voxtral_url` empty to use this server. The profile disables remote laughter detection and uses the engine's lip sync. Existing installations can set `tts.a2f` to `off` to stream speech immediately. The `fake` face track waits for the full spoken clause. You can turn off microphone input with `voice.enabled = false` and keep NPC voices.
 
-On the first run, the TTS service pairs one short recording per story NPC with its subtitle from the installed game. The English cache is under `voices/original/en/voxcpm/`. Missing references and other NPCs use generated voices. Local synthesis adds pauses at sentence endings. Pronunciation and acting can vary, especially with names. Set `tts.original_voices = false` to skip recordings or `tts.enabled = false` for subtitles only.
+VoxCPM2 uses the voice number Gothic assigns to the speaker. Diego and Bosper both use voice 11, so you hear the same voice when either warns you to put your weapon away. Their AI replies use the same recording and subtitle from your installed game too. For a few [English roles](../tts-service/src/gothic_tts/originals.py) the recorded dialogue sounds closer to another voice than the stock warning. The service uses the closer match for their AI replies. Acting and pronunciation can still vary.
+
+The service builds the English cache under `voices/original/en/voxcpm/` on first use. A new character with no recorded voice takes longer to speak the first time. VoxCPM2 reads a fixed sentence in the background and saves that sample under `voices/designed/voxcpm/` for future replies. Set `tts.original_voices = false` to skip game recordings or `tts.enabled = false` for subtitles only.
 
 ### Ryzen (Linux)
 
@@ -278,6 +280,8 @@ When you first run the kernel suggests taking values from `.env` to the root of 
 **Icon** —  YouTube channel logo: red wax printing from our "G".  48 px – photo of printing on parchment, as on a channel avatar;  16–32 px – flat print from a brandbook on the same parchment. Tile holds a macOS: 824 px grid with 184 rounded on canvas 1024. In the Mac menu bar – template: print silhouette with cut "G", in the Linux tray – color flat printing. All files `src-tauri/icons/` collector [`icons-src/build.py`](../launcher/app/icons-src/build.py) from two sources next to him; team at the beginning of the script.
 
 ## Plan and log
+
+2026-12-27. Extended local voice references to the NPCs and shared voices in the installed game. The [speech tests](../tts-service/tests/test_local.py) check which recording goes to VoxCPM2 on successive replies.
 
 2026-12-27. Added Claude Code for personal accounts and prompt caching during push-to-talk for loopback models. Local speech now streams with the engine's lip sync.
 

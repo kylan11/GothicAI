@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import os
 import re
+import tempfile
+import wave
 from collections.abc import AsyncIterator
+from dataclasses import replace
+from pathlib import Path
 
 import httpx
 import numpy as np
@@ -14,6 +20,12 @@ from .base import ChunkCallback, TtsError, Voice, WordsCallback
 _END = re.compile(r'(?<=[.!?…])\s+(?=[A-ZА-ЯЁĄĆĘŁŃÓŚŹŻ"“])')
 _RATE = 48000
 _FRAME = _RATE // 100 * 2  # 10 ms of PCM16
+_DESIGNS = Path.home() / ".local/share/gothic-ai/voices/designed/voxcpm"
+_REFERENCE = {
+    "en": "The road stays quiet until the first traders arrive in the morning.",
+    "pl": "Na drodze panuje spokój, aż rano pojawią się pierwsi kupcy.",
+    "ru": "На дороге тихо, пока утром не появятся первые торговцы.",
+}
 
 
 async def _speech(chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
@@ -50,6 +62,7 @@ class LocalVoxCPM:
     supports_cloning = True
 
     def __init__(self, port: str | int = 47830, transport: httpx.AsyncBaseTransport | None = None):
+        self._designing = asyncio.Lock()
         self.http = httpx.AsyncClient(
             base_url=f"http://127.0.0.1:{int(port)}", timeout=30, trust_env=False, transport=transport
         )
@@ -63,6 +76,37 @@ class LocalVoxCPM:
     async def synthesize(
         self, text: str, voice: Voice, on_chunk: ChunkCallback, on_words: WordsCallback | None = None,
     ) -> float:
+        if not voice.sample:
+            voice = await self._designed(voice)
+        return await self._stream(text, voice, on_chunk)
+
+    async def _designed(self, voice: Voice) -> Voice:
+        """Give new characters a reusable sample without recording anything from the conversation."""
+        language = os.environ.get("GOTHIC_DUB_LANG") or os.getenv("GAME_LANG", "ru")
+        line = _REFERENCE.get(language, _REFERENCE["en"])
+        key = hashlib.sha256(f"{voice.id}\0{voice.description}\0{line}".encode()).hexdigest()
+        path = _DESIGNS / f"{key}.wav"
+        async with self._designing:
+            if not path.is_file():
+                pcm = bytearray()
+
+                async def collect(chunk: bytes) -> None:
+                    pcm.extend(chunk)
+
+                await self._stream(line, voice, collect)
+                try:
+                    _DESIGNS.mkdir(parents=True, exist_ok=True)
+                    with tempfile.TemporaryDirectory(dir=_DESIGNS) as temp:
+                        staged = Path(temp) / path.name
+                        with wave.open(str(staged), "wb") as wav:
+                            wav.setparams((1, 2, self.rate, 0, "NONE", ""))
+                            wav.writeframes(pcm)
+                        staged.replace(path)
+                except OSError as err:
+                    raise TtsError(f"Cannot cache local voice: {err}") from err
+        return replace(voice, sample=str(path), reference_text=line)
+
+    async def _stream(self, text: str, voice: Voice, on_chunk: ChunkCallback) -> float:
         options = {"retry_badcase": False, "num_inference_steps": 10, "seed": 732}
         body = {"model": "voxcpm2", "response_format": "pcm", "stream_format": "audio", "options": options}
         prefix = ""

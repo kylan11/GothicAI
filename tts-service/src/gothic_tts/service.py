@@ -202,7 +202,10 @@ class TtsService:
             return
         if local:
             self.original_voices = snapshots
-            log.info("Local voices ready: %d characters", len({v.id for v in snapshots.values()}))
+            log.info(
+                "Local voices ready: %d NPC IDs, %d references",
+                len(snapshots), len({v.id for v in snapshots.values()}),
+            )
             return
         if not isinstance(provider, InworldTTS) or not os.environ.get(provider.api_key_env):
             log.info(
@@ -293,7 +296,9 @@ class TtsService:
         )
         original = self.original_voices.get(voice.id.casefold()) if not voice.preset else None
         if original is not None:
-            original = replace(original, description="", style=voice.style)
+            local = isinstance(self.synthesizer.primary, LocalVoxCPM)
+            speaker = f"{voice.id.upper()}@original" if local else original.id
+            original = replace(original, id=speaker, description="", style=voice.style)
         if not text:
             await _send(conn, {"type": "error", "id": req, "detail": "empty text"})
             return

@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from gothic_tts import originals
-from gothic_tts.providers import TtsError, Voice, make_provider
+from gothic_tts.providers import TtsError, Voice, local, make_provider
 from gothic_tts.providers.fake import FakeProvider
 from gothic_tts.providers.local import LocalVoxCPM
 from gothic_tts.service import TtsService
@@ -64,10 +64,13 @@ async def test_local_voice_and_sentence_boundaries(tmp_path):
         await synth.aclose()
 
 
-async def test_local_voice_design_and_silence():
+async def test_local_voice_design_and_silence(tmp_path, monkeypatch):
+    monkeypatch.setattr(local, "_DESIGNS", tmp_path)
+    monkeypatch.setenv("GAME_LANG", "en")
+
     async def request(req):
         body = json.loads(req.content)
-        assert body["input"] == "(A merchant)I want 3.5 coins."
+        assert body["input"] == "(A merchant)" + local._REFERENCE["en"]
         assert "voice_ref" not in body and "reference_text" not in body
         return httpx.Response(200, content=bytes(9600))
 
@@ -77,9 +80,38 @@ async def test_local_voice_design_and_silence():
             await provider.synthesize("I want 3.5 coins.", Voice("other", "A merchant"), pytest.fail)
     finally:
         await provider.aclose()
-    local = make_provider("voxcpm-local:port=38900")
-    assert isinstance(local, LocalVoxCPM)
-    await local.aclose()
+    provider = make_provider("voxcpm-local:port=38900")
+    assert isinstance(provider, LocalVoxCPM)
+    await provider.aclose()
+
+
+async def test_an_invented_character_keeps_its_voice_across_restarts(tmp_path, monkeypatch):
+    monkeypatch.setattr(local, "_DESIGNS", tmp_path)
+    monkeypatch.setenv("GAME_LANG", "ru")
+    monkeypatch.setenv("GOTHIC_DUB_LANG", "en")
+    seen = []
+    heard = []
+
+    async def request(req):
+        seen.append(json.loads(req.content))
+        return httpx.Response(200, content=b"\x00\x10" * 480)
+
+    async def collect(pcm):
+        heard.append(pcm)
+
+    voice = Voice("DIR_1~ade23", "A merchant")
+    for text in ("Welcome.", "What do you need?"):
+        provider = LocalVoxCPM(transport=httpx.MockTransport(request))
+        try:
+            await provider.synthesize(text, voice, collect)
+        finally:
+            await provider.aclose()
+    design, first, second = seen
+    assert first["reference_text"] == local._REFERENCE["en"]
+    assert design["input"] == "(A merchant)" + first["reference_text"]
+    assert first["voice_ref"] == second["voice_ref"]
+    assert [first["input"], second["input"]] == ["Welcome.", "What do you need?"]
+    assert len(heard) == 2 and len(list(tmp_path.glob("*.wav"))) == 1
 
 
 @pytest.mark.parametrize("cid", ["PC_FIGHTER_NW_VOR_DJG", "PC_PSIONIC", "NONE_100_XARDAS"])
@@ -140,6 +172,101 @@ def test_local_prompt_uses_short_complete_line_and_own_transcript(tmp_path, monk
     assert entry["line"] == names[1]
     assert entry["aliases"] == originals.CHARACTERS[cid][2]
     assert (tmp_path / f"{cid}.wav").is_file()
+
+
+def test_english_dub_assignment_follows_people_across_maps_and_respects_modified_voices():
+    class Base:
+        def has_file(self, name):
+            return name == "ai/people.json"
+
+        def json(self, name):
+            if name == "data/npcs.json":
+                return {"npcs": [
+                    {"id": "KDW_1401_ADDON_CRONOS_NW", "voice": 4},
+                    {"id": "KDW_14010_ADDON_CRONOS_ADW", "voice": 4},
+                    {"id": "VLK_498_IGNAZ", "voice": 8},
+                    {"id": "MONK", "voice": 13},
+                    {"id": "UNUSED", "voice": 4, "disabled": True},
+                ]}
+            return {"people": {"CRONOS": ["KDW_14010_ADDON_CRONOS_ADW", "KDW_1401_ADDON_CRONOS_NW"]}}
+
+    original = originals._actor_cast(Base(), "ru")
+    english = originals._actor_cast(Base(), "en")
+    assert len(original[4]) == 2 and 4 not in english
+    assert sorted(english[8]) == sorted([*original[4], "VLK_498_IGNAZ"])
+
+
+async def test_local_cast_reuses_each_game_voice_across_npcs_and_replies(tmp_path, monkeypatch):
+    pinned, spoken, hero, guest, stock = (
+        "DIA_MAGE_03_00", "DIA_DRAGON_FIRE_20_00", "DIA_DRAGON_FIRE_15_01",
+        "DIA_GUEST_08_02", "SVM_7_GREETING",
+    )
+    texts = {line: f"Complete subtitle for {line}." for line in (pinned, spoken, hero, guest, stock)}
+    decoded = []
+
+    def decode(line):
+        decoded.append(line)
+        return np.full(3 * originals.RATE, 0.1, dtype=np.float32)
+
+    class Base:
+        fingerprint = "test"
+        data = {
+            "data/npcs.json": {"npcs": [
+                {"id": "base:" + cid, "voice": actor}
+                for cid, actor in (("mage", 3), ("alias", 3), ("farmer", 3), ("guard1", 7), ("guard2", 7),
+                                   ("../outside", 7), ("hero", 15), ("dragon_fire", None), ("animal", None))
+            ]},
+            "storygraph/story.json": {"nodes": [
+                {"npc": "$INSTANCE_HELP", "id": "DIA_DRAGON_FIRE_HELLO", "effects": [
+                    {"do": "line", "speaker": ["inst", "OTHER"], "id": hero},
+                    {"do": "line", "speaker": ["inst", "OTHER"], "id": guest},
+                    {"do": "line", "speaker": ["inst", "SELF"], "id": spoken},
+                ]},
+            ]},
+        }
+
+        def has_file(self, name):
+            return name in self.data
+
+        def json(self, name):
+            return self.data[name]
+
+    monkeypatch.setattr(originals, "CHARACTERS", {"MAGE": ("Mage", [], ["ALIAS"])})
+    monkeypatch.setattr(originals, "ORIGINAL_LINES", {"MAGE": [pinned]})
+    monkeypatch.setattr(originals, "speech_index", lambda _: {k: (k,) for k in texts})
+    monkeypatch.setattr(originals, "_texts", lambda *_: texts)
+    monkeypatch.setattr(originals, "decode", decode)
+    for _ in range(2):
+        originals._prepare(Base(), tmp_path / "voxcpm", ou=None, ids=None, progress=None, single_line=True)
+    assert sorted(decoded) == sorted([pinned, spoken, stock])
+    seen = []
+
+    async def request(req):
+        seen.append(json.loads(req.content))
+        return httpx.Response(200, content=b"\x00\x10" * 480)
+
+    class Connection:
+        async def send(self, data):
+            pass
+
+    synth = Synthesizer(LocalVoxCPM(transport=httpx.MockTransport(request)))
+    service = TtsService(synth, original_voices_dir=tmp_path)
+    try:
+        await service._prepare_originals()
+        voices = service.original_voices
+        assert voices["alias"] == voices["mage"] == voices["farmer"]
+        assert voices["guard1"] == voices["guard2"]
+        assert voices["dragon_fire"].reference_text == texts[spoken]
+        assert len(voices) == 6 and len({v.sample for v in voices.values()}) == 3
+        for cid in ("Farmer", "GUARD1"):
+            for text in ("Welcome.", "What do you need?"):
+                await service._speak(Connection(), {"text": text, "voice": {"id": cid}})
+        assert [req["reference_text"] for req in seen] == [texts[pinned]] * 2 + [texts[stock]] * 2
+        assert [req["voice_ref"]["path"] for req in seen] == [
+            voices[cid].sample for cid in ("farmer", "farmer", "guard1", "guard1")
+        ]
+    finally:
+        await synth.aclose()
 
 
 async def test_missing_local_recordings_still_allow_generated_voices(tmp_path, monkeypatch, caplog):

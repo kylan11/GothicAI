@@ -1,5 +1,5 @@
-"""Voice snapshots from the installed game's speech, about 20–25 seconds per character,
-for Inworld voice cloning. In the game only: shorts keep designed voices (the user, 2026-10-27).
+"""VoxCPM2 shares one recorded line per game voice. Inworld uses 20–25 seconds per character.
+In the game only: shorts keep designed voices (the user, 2026-10-27).
 
 A snapshot is the character's own lines (its dialogs, its voice index), neither shouted nor whispered,
 3-6 s phrases from different dialogs first, evened out and joined with short pauses. Cutscenes are left
@@ -83,6 +83,22 @@ CHARACTERS = {
 }
 PREFIXES = ("DIA_ADDON_", "DIA_")  # cutscenes (INTRO_/OUTRO_) carry music and reverb
 LINE = re.compile(r"(.*)_(\d+)_(\d+)$")
+
+# The English dub uses different speakers for some roles' dialogue and stock warnings.
+# Each pair is (stock voice, closest dialogue voice) from the English Steam recordings.
+ENGLISH_DIALOGUE = {
+    "BDT_1085_ADDON_BLOODWYN": (4, 8),
+    "BDT_1097_ADDON_FISK": (12, 11),
+    "KDW_1401_ADDON_CRONOS_NW": (4, 8),
+    "KDW_1404_ADDON_RIORDIAN_NW": (10, 14),
+    "KDF_504_PARLAN": (5, 7),
+    "KDF_505_MARDUK": (5, 6),
+    "PAL_281_FAJETH": (12, 13),
+    "VLK_407_HAKON": (12, 13),
+    "VLK_420_CORAGON": (9, 5),
+    "VLK_493_NAGUR": (8, 10),
+    "VLK_498_IGNAZ": (14, 13),
+}
 
 
 def _wav_name(name: str) -> str:
@@ -331,14 +347,17 @@ def rms_db(x: np.ndarray) -> float:
     return float(20 * np.log10(np.sqrt((x**2).mean()) + 1e-9))
 
 
-def _prompt(cid: str, index, texts, out: Path) -> dict:
+def _prompt(cid: str, index, texts, out: Path, *, lines=None, aliases=None) -> dict:
     # Continuation cloning needs one clean recording paired with its exact subtitle.
     choices = []
-    for line in ORIGINAL_LINES[cid]:
+    for line in ORIGINAL_LINES[cid] if lines is None else lines:
         text = texts.get(line, "").strip()
         if not text or line not in index:
             continue
-        audio = trim(decode(*index[line]))
+        try:
+            audio = trim(decode(*index[line]))
+        except (ValueError, KeyError, OSError, struct.error):
+            continue
         duration = len(audio) / RATE
         if 1.2 <= duration <= 12:
             rank = (any(mark in text for mark in ("(", "!", "...", "…")), abs(duration - 5))
@@ -349,9 +368,85 @@ def _prompt(cid: str, index, texts, out: Path) -> dict:
     path = out / f"{cid}.wav"
     write_wav(path, audio)
     return {
-        "id": cid, "aliases": CHARACTERS[cid][2], "file": str(path),
+        "id": cid, "aliases": CHARACTERS[cid][2] if aliases is None else aliases, "file": str(path),
         "line": line, "reference_text": text,
     }
+
+
+def _actor_cast(selected: base.Base, language: str) -> dict[int, list[str]]:
+    """Use the same voice number as OpenGothic uses for stock speech."""
+    voices = {}
+    for npc in selected.json("data/npcs.json")["npcs"]:
+        if npc.get("disabled"):
+            continue
+        cid = npc["id"].rsplit(":", 1)[-1].upper()
+        if re.fullmatch(r"[A-Z0-9_]+", cid):
+            voices[cid] = npc.get("voice")
+
+    # Some speakers (including dragons) only have a voice in their scripted lines.
+    inferred = collections.defaultdict(set)
+    if selected.has_file("storygraph/story.json"):
+        for node in selected.json("storygraph/story.json")["nodes"]:
+            cid = node.get("npc")
+            if cid == "$INSTANCE_HELP":
+                cid = node.get("id", "").removeprefix("DIA_").rsplit("_", 1)[0]
+            if cid not in voices or voices[cid] is not None:
+                continue
+            for effect in node.get("effects", []):
+                if effect.get("do") != "line" or effect.get("speaker") != ["inst", "SELF"]:
+                    continue
+                match = LINE.fullmatch(effect.get("id", ""))
+                if match and int(match[2]) != 15:
+                    inferred[cid].add(int(match[2]))
+    for cid, actors in inferred.items():
+        if len(actors) == 1:
+            voices[cid] = next(iter(actors))
+
+    if language == "en":
+        available = set(voices.values())
+        for cid, (stock, dialogue) in ENGLISH_DIALOGUE.items():
+            if voices.get(cid) == stock and dialogue in available:
+                voices[cid] = dialogue
+
+    groups = [[cid, *aliases] for cid, (_, _, aliases) in CHARACTERS.items() if aliases]
+    if selected.has_file("ai/people.json"):
+        groups.extend(selected.json("ai/people.json")["people"].values())
+    for group in groups:
+        actor = next((voices[cid] for cid in group if cid in CHARACTERS and voices.get(cid)), None)
+        if actor is not None and actor != 15:
+            for cid in group:
+                if cid in voices and voices[cid] != 15:
+                    voices[cid] = actor
+
+    cast = collections.defaultdict(list)
+    for cid, actor in sorted(voices.items()):
+        if isinstance(actor, int) and actor > 0 and actor != 15:  # 15 is the player
+            cast[actor].append(cid)
+    return dict(cast)
+
+
+def _actor_prompt(actor: int, members: list[str], index, texts, out: Path, language: str) -> dict:
+    # Prefer the curated performances in cast order, including their original transcripts.
+    preferred = ["BDT_1090_ADDON_RAVEN"] if language == "en" and actor == 10 else []
+    for cid in dict.fromkeys([*preferred, *CHARACTERS]):
+        if cid not in members:
+            continue
+        lines = [k for k in ORIGINAL_LINES.get(cid, ()) if (m := LINE.fullmatch(k)) and int(m[2]) == actor]
+        try:
+            return _prompt(cid, index, texts, out, lines=lines, aliases=[k for k in members if k != cid])
+        except ValueError:
+            continue
+    candidates = []
+    for line in index:
+        if not line.startswith(f"SVM_{actor}_"):
+            match = LINE.fullmatch(line)
+            if not line.startswith("DIA_") or not match or int(match[2]) != actor:
+                continue
+        text = texts.get(line, "")
+        if len(text) >= 15 and not any(mark in text for mark in ("(", "!", "...", "…")):
+            candidates.append(line)
+    candidates.sort(key=lambda k: (not k.startswith("SVM_"), abs(len(texts[k]) - 60), k))
+    return _prompt(members[0], index, texts, out, lines=candidates[:5], aliases=members[1:])
 
 
 def build(cid: str, index, texts, out: Path) -> dict:
@@ -527,8 +622,11 @@ def _prepare(
     single_line: bool = False,
 ) -> Path:
     source = {"base_fingerprint": selected.fingerprint}
+    by_actor = single_line and not ids and selected.has_file("data/npcs.json")
     if single_line:
-        source["mode"] = "single-line-prompt"
+        source["mode"] = "actor-prompts" if by_actor else "single-line-prompt"
+    if by_actor:
+        source["language"] = os.environ.get("GOTHIC_DUB_LANG") or os.getenv("GAME_LANG", "ru")
     if ou is not None:
         source["ou_sha256"] = hashlib.sha256(ou.read_bytes()).hexdigest()
     only = ids or list(CHARACTERS)
@@ -548,23 +646,35 @@ def _prepare(
         and previous.get("source") == source
     )
     prepared = set(previous.get("prepared_ids", [])) if matches else set()
-    if all(
+    if prepared and all(
         cid in prepared
         and cid in manifest
         and (manifest[cid].get("error") or Path(manifest[cid].get("file", "")).is_file())
-        for cid in only
+        for cid in (prepared if by_actor else only)
     ):
         return path
     index = speech_index(selected)
     texts = _texts(selected, ou)
     out.mkdir(parents=True, exist_ok=True)
-    make = _prompt if single_line else build
+    cast = _actor_cast(selected, source["language"]) if by_actor else {}
+    if by_actor:
+        manifest.clear()
+        prepared.clear()
     with tempfile.TemporaryDirectory(prefix=".snapshots-", dir=out) as staging:
-        for done, cid in enumerate(only, 1):
+        requests = list(cast) if by_actor else only
+        for done, key in enumerate(requests, 1):
             try:
-                result = make(cid, index, texts, Path(staging))
+                if by_actor:
+                    result = _actor_prompt(key, cast[key], index, texts, Path(staging), source["language"])
+                    result["actor"] = key
+                else:
+                    make = _prompt if single_line else build
+                    result = make(key, index, texts, Path(staging))
             except (ValueError, OSError, KeyError, struct.error) as error:
-                result = {"id": cid, "name": CHARACTERS[cid][0], "error": str(error)}
+                cid = cast[key][0] if by_actor else key
+                name = str(key) if by_actor else CHARACTERS[cid][0]
+                result = {"id": cid, "name": name, "error": str(error)}
+            cid = result["id"]
             if "file" in result:
                 destination = out / f"{cid}.wav"
                 Path(result["file"]).replace(destination)
@@ -574,12 +684,14 @@ def _prepare(
             prepared.add(cid)
             manifest[cid] = result
             if progress is not None:
-                progress(done, len(only))
+                progress(done, len(requests))
         document = {
             "algorithm_version": ALGORITHM_VERSION,
             "source": source,
             "prepared_ids": sorted(prepared),
-            "characters": [manifest[c] for c in CHARACTERS if c in manifest],
+            "characters": (
+                list(manifest.values()) if by_actor else [manifest[c] for c in CHARACTERS if c in manifest]
+            ),
         }
         temporary = Path(staging) / "manifest.json"
         temporary.write_text(json.dumps(document, ensure_ascii=False, indent=1))
