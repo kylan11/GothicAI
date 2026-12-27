@@ -676,6 +676,14 @@ class DialogueManager(
         thinking = conv.reply is not None and not conv.reply.done() and not conv.acting
         return thinking or self.audible(npc)
 
+    def synthesizing(self, npc: str) -> bool:
+        """Local model prefill competes with the current speaker's audio on the same GPU."""
+        conv = self.conversations.get(npc)
+        return bool(
+            getattr(self.llm, "warm_on_ptt", False) and conv
+            and (conv.stream is not None or (conv.voice is not None and not conv.voice.empty()))
+        )
+
     def audible(self, npc: str, seat: int | None = None) -> bool:
         """The npc's lines are being heard, or ones it has said are still to come (not its thinking); with
         `seat`, those said in that seat of the floor's (not those of its next turn, waiting for others)."""
@@ -860,6 +868,7 @@ class DialogueManager(
         kind: str = "incident",
         to: str | None = None,
         act: bool = False,
+        destination: str = "",
     ) -> asyncio.Task[None] | None:
         """A turn about something that happened (an incident): the npc may speak and change its intent.
         While a turn is running the event waits for the next one's situation instead of interrupting.
@@ -881,7 +890,8 @@ class DialogueManager(
         else:
             offered = [t for t in offered if t.name in tools]
         turn = self._turn(
-            conv, Message("developer", cue), kind, relevant, overlay=overlay, tools=offered, to=to, act=act
+            conv, Message("developer", cue), kind, relevant, overlay=overlay, tools=offered, to=to,
+            act=act, destination=destination,
         )
         return self._reply(conv, turn)
 
@@ -1279,7 +1289,8 @@ class DialogueManager(
         # one synchronous step: an interrupted reply and its replacement cannot interleave here.
         # What started the turn is remembered even when the npc said nothing (it may have acted).
         self._remember(conv, trigger.role, trigger.content)
-        if text := (state.text if said is None else said).strip():
+        published = state.text if state.checked is None else state.checked
+        if text := (published if said is None else said).strip():
             self._remember(conv, "assistant", text)
             for listener in self.on_said:
                 listener(conv.npc, conv.persona.name, to_game_text(text), kind, state.to)
@@ -1406,14 +1417,14 @@ class DialogueManager(
                             {t.name for t in self._request_tools([*npc_tools.TOOLS, *state.tools])},
                             conv.npc,
                         )
-                        # The chat shows checked words as they arrive, before their subtitle lines.
+                        await self._feed_lines(conv, state, pieces)
+                        visible = state.text if state.checked is None else state.checked
                         if (
                             now - state.shown_at >= CHAT_TEXT_EVERY
-                            and (shown := to_game_text(state.text)) != state.shown
+                            and (shown := to_game_text(visible)) != state.shown
                         ):
                             state.shown, state.shown_at = shown, now
                             await self.link.send(ChatTextCmd(npc=conv.npc, reply=state.reply, text=shown))
-                        await self._feed_lines(conv, state, pieces)
                         if quick and done is not None:
                             break  # the line is over: the stream is closed, the server stops writing
             except LLMError:

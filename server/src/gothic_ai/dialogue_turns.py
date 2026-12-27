@@ -26,12 +26,16 @@ from .dialogue_text import (
     SentenceSplitter,
     SpeechPiece,
     clean_tool_text,
+    commitment,
     game_time,
     guide_agreement,
     to_game_text,
+    visit_agreement,
+    visit_request,
 )
 from .embeddings import EmbedError
 from .game import GameError
+from .gamedata import session_language
 from .llm import Item, LLMError, Message, Tool, ToolCall, ToolChoice, ToolResult
 from .protocol import ChatTextCmd, Snapshot
 from .quest_tools import AMEND
@@ -59,6 +63,7 @@ class DialogueTurnsMixin:
         body: str | None = None,
         to: str | None = None,
         act: bool = False,
+        destination: str = "",
     ) -> None:
         """A turn on the conversation's floor (group.py): it thinks once those before it have their text
         ready; with no voice left for it (three to a phrase of the hero's) it says nothing."""
@@ -73,7 +78,8 @@ class DialogueTurnsMixin:
                 return
         try:
             await self._speak(
-                conv, trigger, kind, relevant, overlay=overlay, tools=tools, body=body, to=to, act=act
+                conv, trigger, kind, relevant, overlay=overlay, tools=tools, body=body, to=to,
+                act=act, destination=destination,
             )
         except Exception as err:
             # a bug, not the model: logged now (conv.reply keeps the task), and the chat does not keep
@@ -96,6 +102,7 @@ class DialogueTurnsMixin:
         body: str | None = None,
         to: str | None = None,
         act: bool = False,
+        destination: str = "",
     ) -> None:
         """One turn of the conversational model: up to MAX_STEPS calls (see turn.py). Text streams to the
         subtitles and the voice as it comes; tool calls are handled after their step. `body`: what the
@@ -179,6 +186,9 @@ class DialogueTurnsMixin:
             to=to.upper() if to else None,
             act=act and bool(tools),
         )
+        if session_language() == "en" and kind in ("player", "answer") and not quick:
+            state.checked = ""
+            state.destination = visit_request(trigger.content) if kind == "player" else destination
         conv.reply_id = state.reply
         trace.record["tools"] = [t.name for t in state.tools]
         speaker = self.llm
@@ -350,6 +360,8 @@ class DialogueTurnsMixin:
                 ):
                     reply = notice("job_refused")
                     state.text = f"{state.text.rstrip()} {reply}".strip()
+                    if state.checked is not None:
+                        state.checked = state.text
                     state.refused.append("No job or payment agreed. A verbal yes does not start a contract.")
                     trace.event("job_refused")
                     await self._line(conv, state, reply)
@@ -407,9 +419,31 @@ class DialogueTurnsMixin:
                         spoken.started_s = round(time.time() - trace.started, 3)
                         await self._step(conv, state, request, "none", spoken)
                 quick_line = None
-            if state.relevant is not None and not state.relevant() and not (speak and state.text.strip()):
+            if state.relevant is not None and not state.relevant() and (
+                state.pending_action or not (speak and state.text.strip())
+            ):
                 raise StaleTurn  # the incident is over: nothing said yet, or only late acts are left
             calls = [i for i in done.items if isinstance(i, ToolCall) and choice != "none"]
+            if (
+                speak and state.pending_action == "visit" and not state.action_attempted and choice != "none"
+                and visit_agreement(state.destination, done.text)
+                and all(
+                    c.name == npc_tools.END_CONVERSATION
+                    or (c.name == "plan" and c.arguments.get("do") == "tell")
+                    or (c.name == npc_tools.SET_INTENT and c.arguments.get("goal") in (
+                        "keep_routine", "none",
+                    ))
+                    for c in calls
+                )
+                and not self.body_busy(conv.npc) and not self.in_fight(conv.npc)
+                and not self.fights_hero(conv.npc) and conv.intent.attitude != "hostile"
+            ):
+                # A named reply can accept that trip only, without giving bystanders other plan tools.
+                if state.to and conv.trigger and conv.trigger.role == "developer":
+                    state.tools.extend(t for t in self._offered(conv.npc) if t.name == "plan")
+                if any(t.name == "plan" for t in state.tools):
+                    calls = [ToolCall("plan", {"do": "visit", "who": state.destination, "day": 0})]
+                    trace.event("spoken_visit", step=step)
             blocked = choice == "none" and any(isinstance(i, ToolCall) for i in done.items)
             if speak and (blocked or ("<" in done.text and done.text.strip() != clean_tool_text(done.text))):
                 state.action_attempted = True
@@ -446,6 +480,20 @@ class DialogueTurnsMixin:
                 note = refusal_note(call.name, outcome.output) if outcome.status == "rejected" else ""
                 if note and note not in state.refused:
                     state.refused.append(note)
+            if speak and state.checked is not None:
+                confirmed = [o.confirmation for o in outcomes if o.confirmation]
+                if state.pending_action or confirmed:
+                    reply = " ".join(confirmed) or (
+                        "I can't verify that." if state.pending_action == "ask_witness"
+                        else "I can't promise to go there."
+                    )
+                    trace.event("commitment", action=state.pending_action, confirmed=bool(confirmed))
+                    state.text = state.checked = f"{state.checked} {reply}".strip()
+                    state.pending_action = ""
+                    state.cues, state.felt = [], None
+                    await self._line(conv, state, reply)
+                    return "completed"
+                state.checked = state.text
             if not go_on(outcomes, bool(state.text.strip())):
                 return "completed"
             if step == MAX_STEPS - 1:
@@ -565,6 +613,7 @@ class DialogueTurnsMixin:
         if brief and self.balance is not None and (balance := self.balance(conv.npc)):
             situation_text += "\n" + balance
         if not brief:
+            background = []
             for ext in self.extensions:
                 try:
                     extra = ext.situation(conv.npc)
@@ -572,7 +621,14 @@ class DialogueTurnsMixin:
                     log.exception("%s: %s situation failed", conv.npc, type(ext).__name__)
                     continue
                 if extra:
-                    situation_text += "\n" + extra
+                    if getattr(self.llm, "warm_on_ptt", False) and hasattr(ext, "question_context"):
+                        background.append(extra)
+                    else:
+                        situation_text += "\n" + extra
+            if background:
+                # Put topics and quest options ahead of the clock and moving bystanders for prefix reuse.
+                title, _, live = situation_text.partition("\n")
+                situation_text = "\n".join([title, *background, live])
         if not brief and self.fights_hero(conv.npc):
             situation_text += "\n" + str(self._prompt("fights_hero", FIGHTS_HERO))
         if body:
@@ -597,6 +653,11 @@ class DialogueTurnsMixin:
         self, conv: Conversation, state: TurnState, pieces: list[SpeechPiece], *, flush: bool = False
     ) -> None:
         for line in state.lines(pieces, flush=flush):
+            if state.checked is not None:
+                state.pending_action = state.pending_action or commitment(line)
+                if state.pending_action:
+                    continue
+                state.checked = f"{state.checked} {line}".strip()
             await self._line(conv, state, line)
 
     async def _line(self, conv: Conversation, state: TurnState, line: str) -> None:
@@ -684,6 +745,11 @@ class DialogueTurnsMixin:
                 return ToolOutcome("Принято: поднимешь после реплики.", "accepted")
         for ext in self.extensions:
             if (outcome := await ext.handle(self, conv, call, snap)) is not None:
+                if (
+                    call.name == "plan" and call.arguments.get("do") == "visit"
+                    and outcome.status == "accepted" and not int(call.arguments.get("day") or 0)
+                ):
+                    state.end_requested = True
                 if call.name == "surrender" and outcome.status == "accepted":
                     state.tools = [tool for tool in state.tools if tool.name != "surrender"]
                 if call.name == AMEND and outcome.status == "accepted" and state.dynamic_tools:

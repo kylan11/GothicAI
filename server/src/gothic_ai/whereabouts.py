@@ -209,9 +209,12 @@ class Whereabouts:
             matches = []
             for p, _ in places:
                 # The alley by a gate isn't the gate. Keep qualifiers like "outside" as well.
-                subject = tokens(_LANDMARK.split(p.en, 1)[0])
                 region = p.id.split("_", 1)[0].lower()
-                if head and head[-1] in subject and wanted <= {*tokens(p.en), region}:
+                if head and any(
+                    head[-1] in tokens(_LANDMARK.split(label, 1)[0])
+                    and wanted <= {*tokens(label), region, *tokens(p.en)}
+                    for label in (p.en, *p.aliases)
+                ):
                     matches.append(p)
             return matches
         words = roots(what)

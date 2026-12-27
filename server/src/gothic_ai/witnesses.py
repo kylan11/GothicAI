@@ -556,9 +556,10 @@ class Witnesses:
         parts = []
         near = self._near.get(npc, [])
         if near:
-            lines = [
-                f"- {c.name} — {self._where(c)}{self._warning(npc, c.npc)}" for c in near
-            ]
+            lines = []
+            for c in near:
+                label = c.name if sum(p.name == c.name for p in near) == 1 else f"{c.name} ({c.npc})"
+                lines.append(f"- {label} — {self._where(c)}{self._warning(npc, c.npc)}")
             parts.append("Acquaintances you can ask about the hero (ask_witness):\n" + "\n".join(lines))
         waiting = [q for q in self.inquiries.values() if q.npc == npc]
         trigger = conv.trigger if (conv := self.dialogue.conversations.get(npc)) is not None else None
@@ -637,8 +638,14 @@ class Witnesses:
         if "about" in call.arguments:
             if not self.npc_crimes_enabled:
                 return ToolOutcome("Отклонено: расспросы о других людях выключены.", "rejected")
-            if call.arguments["about"] is not None:
-                subject = self._subject(npc, str(call.arguments["about"]).strip())
+            raw = call.arguments["about"]
+            # Local tool templates sometimes stringify the hero's null subject.
+            if dialogue.llm.name == "local" and str(raw).strip().upper() in {
+                HERO, "HERO", "PC_HERO", "NULL", "NONE",
+            }:
+                raw = None
+            if raw is not None:
+                subject = self._subject(npc, str(raw).strip())
                 if subject is None:
                     return ToolOutcome(
                         "Отклонено: about — имя человека из обстановки, кроме героя.", "rejected"
@@ -674,6 +681,7 @@ class Witnesses:
             return ToolOutcome(
                 f"Принято: спросишь при встрече ({self._at(q.meets)}): {c.name}; ответ узнаешь потом.",
                 "accepted",
+                confirmation=f"I'll ask {c.name} when we next meet.",
             )
         if self.dialogue.speaking(c.npc):
             return ToolOutcome(f"Отклонено: {c.name} сейчас говорит.", "rejected")
@@ -703,7 +711,10 @@ class Witnesses:
 
         dialogue.after_speech(conv, job)
         how = "окликнешь — подойдёт" if c.tier == "near" else "дойдёшь, спросишь и вернёшься"
-        return ToolOutcome(f"Принято: после реплики {how}; ответ придёт ремаркой.", "accepted")
+        return ToolOutcome(
+            f"Принято: после реплики {how}; ответ придёт ремаркой.", "accepted",
+            confirmation=f"I'll ask {c.name} about it.",
+        )
 
     def recall(self, npc: str, query: str) -> str | None:
         """What it was told of the hero, by whom the query names, or all of it."""
@@ -1094,8 +1105,9 @@ class Witnesses:
         if not who or who.upper() in {HERO, "HERO", "PC_HERO"} or who.lower() in {"герой", "героя", "я"}:
             return None
         social = self.social()
-        names = dict(social.names) if social is not None else {}
-        names.update({key: card.name for key, card in self.cards.items()})
+        names = {key: card.name for key, card in self.cards.items()}
+        if social is not None:
+            names.update(social.names)
         if view := self.desk.view(npc):
             names.update({o.id.upper(): o.name for o in view.sees if o.kind == "human"})
         people = [Candidate(key.upper(), name, "", None, False)
@@ -1582,13 +1594,14 @@ def _covered(s: Sighting, day: int | None, place: str, at: int) -> bool:
 def _find(near: list[Candidate], who: str) -> Candidate | None:
     """The one the model named: its name, or the stem of it (Russian declension: «Хильду»)."""
     w = who.lower()
-    for c in near:
-        if c.name.lower() == w or c.npc.lower() == w:
-            return c
-    for c in near:
-        if len(c.name) >= 3 and c.name.lower()[: max(3, min(4, len(c.name) - 1))] in w:
-            return c
-    return None
+    if exact := next((c for c in near if c.npc.lower() == w), None):
+        return exact
+    matches = [c for c in near if c.name.lower() == w]
+    if not matches and re.search("[а-яё]", w):
+        matches = [
+            c for c in near if len(c.name) >= 3 and c.name.lower()[:max(3, min(4, len(c.name) - 1))] in w
+        ]
+    return matches[0] if len(matches) == 1 else None
 
 
 def _named(near: list[Candidate], phrase: str) -> list[Candidate]:

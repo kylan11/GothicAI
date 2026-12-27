@@ -30,6 +30,20 @@ def roster(*people: dict) -> dict[str, RosterEntry]:
 XARDAS_NEAR = person(XARDAS, "Ксардас", 3, True, state="ZS_STAND_ARMSCROSSED")
 
 
+def test_english_address_requires_a_call_not_a_mention(monkeypatch):
+    monkeypatch.setenv("GAME_LANG", "en")
+    people = roster(person("A", "Aldo", 3, True), person("B", "City Guard", 2), person("C", "Tess", 1))
+    for text in ("The city is in danger.", "Where is Tess?", "Tell the City Guard.", "City, you say?"):
+        assert addressee(text, "A", people, None).id == "A"
+        assert addressee(text, None, people, "A").id == "A"
+    for text in ("City Guard, come here!", "Can I enter, city guard?", "Hey city guard!"):
+        assert addressee(text, "A", people, "A").id == "B"
+    for text in ("Tess, how are you?", "Hey Tess can you help?", "Thanks, Tess."):
+        assert addressee(text, "A", people, "A").id == "C"
+    assert addressee("Hey, you two, listen!", "A", people, "A").why == "group"
+    assert addressee("Are you all right?", "A", people, "A").why == "focus"
+
+
 def test_whom_the_hero_speaks_to():
     people = roster(
         person(XARDAS, "Ксардас", 3, True),

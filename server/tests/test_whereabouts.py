@@ -72,6 +72,8 @@ def test_qualified_places_do_not_send_the_hero_to_an_alley_or_sewer():
     assert "CITY_ENTRANCE)" in answer and "CITY_ENTRANCE#2)" in answer
     assert "CITY_RATS" not in answer and where.named("city_gate", here) is None
     assert where.named("main city gate", here).id == "CITY_ENTRANCE"
+    assert where.named("the south gate", here).id == "CITY_ENTRANCE"
+    assert where.named("Khorinis northern gate", here).id == "CITY_ENTRANCE#2"
     assert where.named("rear gate", here).id == "CITY_ENTRANCE#2"
     assert where.named("cave outside city gate", here) is None
     assert where.named("orc weapon", here) is None

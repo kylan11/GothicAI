@@ -238,6 +238,9 @@ class TurnState:
     face_text: str = ""  # text still in the sentence splitter, with face-tag offsets
     face_tags: list[tuple[int, CueTag | FeltTag]] = field(default_factory=list)
     text: str = ""  # everything said in the turn, all steps
+    checked: str | None = None  # lines safe to display before the step's tool results
+    pending_action: str = ""
+    destination: str = ""
     pending_text: str = ""  # only the last unfinished word, held across stream chunks
     discarded_text: str = ""  # a tool leak, skipped through its sentence's end or the end of the step
     shown: str = ""

@@ -121,6 +121,23 @@ async def test_no_chest_no_tool(tmp_path):
     assert CHEST not in [t.name for t in llm.calls[0][2]]
 
 
+async def test_english_chest_trip_keeps_its_own_action_and_voice(tmp_path, monkeypatch):
+    monkeypatch.setenv("GAME_LANG", "en")
+    fake = FakeGame()
+    fake.chests[BRAGO] = [chest()]
+    line = "I'll go to my chest on the main street and fetch the bow."
+    step = FakeStep(line, take((BOW, 1)).tool_calls)
+    llm = FakeBackend(script=[step, FakeStep("")], delay=0)
+    cm, dialogue, _ = await _desk(fake, llm, MemoryStore(tmp_path / "m.sqlite3"))
+    try:
+        await dialogue.say_as_player(BRAGO, "Go to your chest and get your bow.")
+        await _until(lambda: len(llm.calls) == 2 and not dialogue.speaking(BRAGO), 5)
+        assert fake.said == [line]
+        assert fake.npc_items[BRAGO] == {BOW: 1}
+    finally:
+        await cm.__aexit__(None, None, None)
+
+
 @pytest.mark.parametrize("target", [None, "None", "null", CAVE])
 async def test_it_goes_to_its_chest_and_takes_it_out(tmp_path, target):
     fake = FakeGame()

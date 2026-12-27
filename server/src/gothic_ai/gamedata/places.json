@@ -1448,6 +1448,7 @@
    "ru": "главные ворота Хориниса",
    "where_ru": "у главных ворот Хориниса",
    "en": "Khorinis main gate",
+   "aliases": ["south gate", "southern gate"],
    "where_en": "at the main gate of Khorinis",
    "center": [
     7996,
@@ -1468,6 +1469,7 @@
    "ru": "задние ворота Хориниса",
    "where_ru": "у задних ворот Хориниса",
    "en": "Khorinis rear gate",
+   "aliases": ["north gate", "northern gate", "market gate"],
    "where_en": "at the rear gate of Khorinis",
    "center": [
     10783,

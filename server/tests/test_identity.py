@@ -96,6 +96,26 @@ def test_imported_stock_backgrounds_follow_the_server_and_yield_to_mods(tmp_path
     assert json.loads((root / "prompts.json").read_text()) == old
 
 
+def test_imported_stock_place_aliases_keep_waypoints_and_yield_to_mods(tmp_path):
+    root = tmp_path / "ai"
+    root.mkdir()
+    (tmp_path / "base-files.json").write_text("{}")
+    gate = {"id": "CITY_ENTRANCE", "center": [1, 2, 3]}
+    data = {"places": [gate], "points": {"MY_WAYPOINT": 0}}
+    (root / "places.json").write_text(json.dumps(data))
+    stock = WorldPack.from_dir(root, game_id="base_gothic")
+    place, = stock.places_data["places"]
+    assert "south gate" in place["aliases"] and place["center"] == gate["center"]
+    assert stock.places_data["points"] == data["points"]
+    assert WorldPack.from_dir(root, game_id="other").places_data["places"] == [gate]
+    mod = tmp_path / "mod"
+    mod.mkdir()
+    override = {"id": gate["id"], "_op": "merge", "aliases": ["Sun Gate"]}
+    (mod / "places.json").write_text(json.dumps({"places": [override]}))
+    assert stock.with_overlays([mod]).places_data["places"][0]["aliases"] == ["Sun Gate"]
+    assert json.loads((root / "places.json").read_text()) == data
+
+
 def test_an_overlay_adds_changes_and_drops_people(tmp_path):
     (tmp_path / "people.json").write_text(json.dumps(
         {"people": {"RANGER": ["M:RANGER_WOODS", "M:RANGER_TOWN"], "DIEGO": None, "BAD": "M:ONE"}}
@@ -238,10 +258,11 @@ async def test_recall_finds_what_was_said_elsewhere():
     assert store.search("A", HILDA, "дракон", last) == []
 
 
-def test_sightings_follow_the_person():
+async def test_sightings_follow_the_person():
     store = _store({"LOBART": [view(AT_8).npc, "LOBART_ELSEWHERE"]})
     seen = sightings(store)
     push(seen, view(AT_8))
+    await asyncio.gather(*seen._background)
     mind = seen.mind(view(AT_8).npc)
     assert mind.sightings and seen.mind("LOBART_ELSEWHERE") is mind
     seen._forget()

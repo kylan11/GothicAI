@@ -567,6 +567,7 @@ class Place:
     entrances: tuple[Entrance, ...] = ()
     neighbours: tuple[str, ...] = ()  # the places the waynet joins it with (ids)
     anchor: str | None = None  # the waypoint nearest its middle, its own or else the nearest of the world's
+    aliases: tuple[str, ...] = ()
 
     @property
     def where(self) -> str:
@@ -647,6 +648,7 @@ class PlaceBook:
                     ),
                     neighbours=tuple(p.get("neighbours", ())),
                     anchor=p.get("anchor"),
+                    aliases=tuple(p.get("aliases", ())),
                 )
             )
         self.points = {name: remap[i] for name, i in raw_points.items() if i in remap}

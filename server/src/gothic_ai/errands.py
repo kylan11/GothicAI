@@ -65,27 +65,25 @@ FREE_ITEMS = {GOLD}  # currency: excluded from plot-item transfer guards
 OPEN = ("agreed", "leaving", "going", "away", "there")
 
 State = Literal["agreed", "leaving", "going", "away", "there", "done", "failed"]
-Do = Literal["tell", "give"]
+Do = Literal["tell", "give", "visit"]
 
 PLAN_TOOL = Tool(
     PLAN,
-    "Visit someone to share what you know about the hero (tell) or deliver an item you carry (give). Go "
-    "now or at a set time. Find them by their routine. Tell the hero what you will do before leaving. "
-    "Keep items needed for quests or the story.",
+    "Go alone to a place (visit), share real news with someone (tell) or deliver an item you carry "
+    "(give). Use visit when sent somewhere. This moves only you and never summons anyone else.",
     {
         "type": "object",
         "properties": {
             "do": {
                 "type": "string",
-                "enum": ["tell", "give"],
-                "description": ("Tell someone news or deliver an item"),
+                "enum": ["tell", "give", "visit"],
             },
-            "who": {"type": "string", "description": "Recipient's name or ID"},
+            "who": {"type": "string", "description": "Place name or ID for visit, otherwise recipient"},
             "item": {
                 "type": "string",
-                "description": ("For give, an item ID from your inventory. For tell, leave empty"),
+                "description": "Item ID for give, otherwise empty",
             },
-            "count": {"type": "integer", "description": "Quantity for give, 0 for tell"},
+            "count": {"type": "integer", "description": "Quantity for give, otherwise 0"},
             "day": {
                 "type": "integer",
                 "description": "Departure day from 'Time: day N', or 0 to go now",
@@ -120,6 +118,8 @@ class Goal:
     subject: str = "PLAYER"  # tell: omitted in old goal facts about the hero
 
     def what(self) -> str:
+        if self.do == "visit":
+            return f"go to {self.to_name}"
         if self.do == "tell":
             news = "news about the hero" if self.subject == "PLAYER" else "news"
             return f"tell {self.to_name} the {news} ({self.title})"
@@ -278,8 +278,8 @@ class Errands:
                     lines.append(f"You are on your way to {g.what()}.")
         if not lines and self.tools(npc):
             lines.append(
-                "You can visit someone to share news about the hero or deliver an item, now or at a set "
-                "time (plan)."
+                "To go somewhere alone, call plan with do=visit and who=the place. "
+                "Tell shares existing news, not orders. Never promise an unconfirmed action."
             )
         return "\n".join(lines) or None
 
@@ -292,6 +292,12 @@ class Errands:
         goal, why = await self.plan(npc, conv.persona.name, call.arguments, snap)
         if goal is None:
             return ToolOutcome(f"Rejected: {why}.", "rejected")
+        if goal.do == "visit":
+            when = goal.when(_now(snap) if snap is not None else self.now)
+            return ToolOutcome(
+                f"Accepted: only you will {goal.what()}, {when}.", "accepted",
+                confirmation=f"I'll {goal.what()} {when}.",
+            )
         return ToolOutcome(f"Accepted: you will {goal.what()}, {goal.when(self.now)}.", "accepted")
 
     async def plan(self, npc: str, name: str, raw: Any, snap: Snapshot | None) -> tuple[Goal | None, str]:
@@ -305,11 +311,26 @@ class Errands:
         if social is None:
             return None, "you do not know where to find anyone"
         do = str(raw.get("do") or "")
-        if do not in ("tell", "give"):
-            return None, "do must be tell or give"
-        to, why = self._who(npc, str(raw.get("who") or ""), social)
-        if to is None:
-            return None, why
+        if do not in ("tell", "give", "visit"):
+            return None, "do must be tell, give or visit"
+        who = str(raw.get("who") or "").strip()
+        if do == "visit":
+            if not who or npc in self.guide.leads:
+                return None, "choose a destination when you are free to travel"
+            if self.dialogue.in_fight(npc) or self.dialogue.fights_hero(npc) or self.dialogue.body_busy(npc):
+                return None, "you are busy and cannot leave now"
+            world = self._world
+            way, why = await self.guide.way(npc, who, snap, meet=True)
+            if world != self._world:
+                return None, "the world changed"
+            if way is None:
+                return None, why
+            to, title = way.place.id, way.title("en")
+        else:
+            to, why = self._who(npc, who, social)
+            if to is None:
+                return None, why
+            title = social.names.get(to, to)
         now = _now(snap) if snap is not None else self.now
         if now is None:
             return None, "you do not know the current time"
@@ -320,7 +341,7 @@ class Errands:
             busy := next((g for g in self.goals.values() if g.npc == npc and g.state in OPEN), None)
         ) is not None:
             return None, f"you already have an errand: {busy.what()}"
-        if self._spot(to, start, social) is None:
+        if do != "visit" and self._spot(to, start, social) is None:
             return None, f"you do not know where {social.names.get(to, to)} will be at that time"
         goal = Goal(
             f"goal-{uuid.uuid4().hex[:6]}",
@@ -328,7 +349,7 @@ class Errands:
             name,
             do,
             to,
-            social.names.get(to, to),
+            title,
             start,  # type: ignore[arg-type]
         )
         if do == "tell":
@@ -341,7 +362,7 @@ class Errands:
                     return None, f"{goal.to_name} already knows all the news you can share"
                 goal.rumor, goal.subject = rumor.key, rumor.subject
                 goal.title = rumor.title if rumor.is_player else rumor.description()
-        else:
+        elif do == "give":
             why = self._thing(goal, str(raw.get("item") or ""), raw.get("count"), snap)
             if why:
                 return None, why
@@ -454,6 +475,11 @@ class Errands:
         self.now = now
         for g in list(self.goals.values()):
             if g.state == "agreed" and now >= max(g.start, g.retry):
+                if g.do == "visit" and (
+                    self.dialogue.speaking(g.npc) or g.npc in self.talk.attached
+                    or ((entry := self.talk.people.get(g.npc)) and entry.activity == "dialog")
+                ):
+                    continue
                 g.state = "leaving"
                 self._spawn(self._set_off(g, now, self._world))
             elif g.state == "away" and now >= g.arrive:
@@ -465,12 +491,22 @@ class Errands:
         hero, here = await self._now_where(g.npc, now)
         if world != self._world or g.state != "leaving":
             return
-        there = self._spot(g.to, now)
+        if g.do == "visit":
+            way, why = await self.guide.way(g.npc, g.to, self.link.snapshots.get(g.npc), meet=True)
+            if world != self._world or g.state != "leaving":
+                return
+            if way is None or g.npc in self.guide.leads:
+                return self._fail(g, why or "already guiding someone")
+            anchor = way.place.anchor
+            there = Spot(anchor if anchor in way.points else way.points[0], way.pos)
+        else:
+            there = self._spot(g.to, now)
         if there is None or here is None:
             return self._fail(g, f"did not know where to find {g.to_name}")
         walk = _walk_min(here, there.pos)
-        there = self._spot(g.to, now + walk) or there
-        near = hero is not None and (
+        if g.do != "visit":
+            there = self._spot(g.to, now + walk) or there
+        near = g.do == "visit" or hero is not None and (
             math.dist(hero, here) <= NEAR_CM or math.dist(hero, there.pos) <= NEAR_CM
         )
         if near:
@@ -506,10 +542,12 @@ class Errands:
         if world != self._world or g.state != "going":
             return  # a load, or it is over meanwhile
         if not by:
+            entry = self.talk.people.get(g.npc)
+            state = "ZS_STAND_ARMSCROSSED" if entry and entry.state == WAIT_STATE else WAIT_STATE
             out = await self.bodies.act(
                 g.npc,
                 "start_activity",
-                state=WAIT_STATE,
+                state=state,
                 waypoint=there.waypoint,
                 minutes=walk + WAIT_MIN,
                 arrive=True,
@@ -520,6 +558,8 @@ class Errands:
                 return  # a load, or it is over meanwhile
             if out.status != "arrived":
                 return self._cut_off(g, out.status, out.detail)
+        if g.do == "visit":
+            return self._done(g, g.to, "near")
         g.state = "there"
         await self._find(g, world)
 
@@ -699,7 +739,7 @@ class Errands:
     def _done(self, g: Goal, to: str, how: str) -> None:
         g.state = "done"
         social = self.social()
-        to_name = social.names.get(to, to) if social is not None else to
+        to_name = g.to_name if g.do == "visit" else social.names.get(to, to) if social is not None else to
         fact: Fact = {"fact": "goal_done", "goal": g.id, "npc": g.npc, "name": g.name, "to": to,
                       "to_name": to_name, "how": how, **self._when()}  # fmt: skip
         if to != g.to:
@@ -707,7 +747,9 @@ class Errands:
         self.chronicle.record(fact)
         self.journal.add("goal_done", npc=g.npc, goal=g.id, to=to, how=how)
         log.info("goal %s done (%s): %s -> %s", g.id, how, g.npc, to)
-        if g.do == "give":
+        if g.do == "visit":
+            note = f"You went to {to_name}. No meeting was confirmed."
+        elif g.do == "give":
             note = f"You delivered {g.item_name} ×{g.count} to {to_name}"
         elif how == "knew":
             news = "news about the hero" if g.subject == "PLAYER" else f"news ({g.title})"

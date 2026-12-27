@@ -268,6 +268,33 @@ def says(fake: FakeGame, npc: str) -> list[dict]:
     return [m for m, _ in fake.says if m["npc"] == npc]
 
 
+async def test_local_group_answer_yields_to_audio_but_not_to_playback(monkeypatch):
+    monkeypatch.setenv("GAME_LANG", "en")
+    fake = FakeGame()
+    llm = FakeBackend()
+    llm.warm_on_ptt = True
+    cm, dialogue, talk, group = await _desk(fake, llm)
+    try:
+        await fake.roster(person(LOBART, "Farmer", 2), person(HILDA, "City Guard", 2))
+        await _until(lambda: len(talk.people) == 2)
+        assert group.called(LOBART, "City, you say?") is None
+        assert group.called(LOBART, "City Guard, over here!") == HILDA
+        first = dialogue.open(LOBART, "Farmer", warm=False)
+        stream = asyncio.create_task(asyncio.sleep(60))
+        first.stream = ("line", stream)
+        second = Seat(HILDA, group.clock(), kind=ANSWER)
+        group.seats = [Seat(LOBART, group.clock(), ready=True), second]
+        assert not group._thought(second)
+        stream.cancel()
+        await asyncio.gather(stream, return_exceptions=True)
+        first.stream = None
+        dialogue.audible = lambda *args: True
+        assert group._thought(second)
+        assert group._before(second, heard=True)
+    finally:
+        await cm.__aexit__(None, None, None)
+
+
 async def test_an_npc_speaks_to_another_by_name_and_it_answers_him():
     fake = FakeGame()
     lobart = FakeBackend("Она самая, двадцать лет уже вместе живём. Хильда, поздоровайся с гостем!", delay=0)

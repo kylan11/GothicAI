@@ -7,16 +7,27 @@ import pytest
 
 import gothic_ai.errands
 from gothic_ai.bodies import BodyOutcome
+from gothic_ai.dialogue import DialogueManager
+from gothic_ai.dialogue_text import visit_agreement, visit_request
 from gothic_ai.errands import Errands, checked_items
 from gothic_ai.gates import Gates
+from gothic_ai.group import GroupTalk
+from gothic_ai.guide import Guide
 from gothic_ai.journal import Journal
-from gothic_ai.llm import ToolCall
+from gothic_ai.llm import FakeBackend, FakeStep, ToolCall
 from gothic_ai.meetings import DAY
+from gothic_ai.persona import PersonaProvider
+from gothic_ai.places import PlaceBook
 from gothic_ai.protocol import InventoryItem, Loading, RosterEntry, Session
 from gothic_ai.social import Rumor, Spot
+from gothic_ai.storyguard import StoryGuard
+from gothic_ai.talk import TalkDesk
+from gothic_ai.whereabouts import Whereabouts
+from tests.fake_game import FakeGame, connected
 from tests.test_dialogue import _until
 from tests.test_gates import CITY, GatesFake, setup_gate
 from tests.test_guide import BOOK
+from tests.test_talk import person
 
 LOBART, ANDRE, PECK, HILDA = "BAU_950_LOBART", "MIL_311_ANDRE", "MIL_332_PECK", "BAU_951_HILDA"
 MIL, FARMER = 2, 5
@@ -142,6 +153,100 @@ def _desk(facts: list[dict[str, Any]] | None = None, graph: Any = None):
         graph=graph,  # type: ignore[arg-type]
     )
     return errands, link, talk, bodies, rumors, chronicle, notes
+
+
+@pytest.mark.parametrize("npc,destination,waypoint,action", [
+    (ANDRE, "south gate", "NW_CITY_ENTRANCE_01", "tell"),
+    (HILDA, "Lobart's mill", "NW_FARM1_MILL_01", None),
+    (PECK, "Lobart's mill", "NW_FARM1_MILL_01", "visit"),
+])
+async def test_spoken_solo_visit_waits_for_release_then_walks(
+    monkeypatch, npc, destination, waypoint, action,
+):
+    monkeypatch.setenv("GAME_LANG", "en")
+    fake = FakeGame(branch="A")
+    args = {**DAWN, "do": action, "who": "Peck" if action == "tell" else destination, "day": 0}
+    llm = FakeBackend(
+        "That sounds odd. But I'll go. Stay here, I'll see to it.",
+        delay=0, tool_calls=[ToolCall("plan", args)] if action else [],
+    )
+    llm.name = "local"
+    async with connected(fake) as link:
+        dialogue = DialogueManager(link, llm, PersonaProvider(None))
+        talk = TalkDesk(link, dialogue)
+        bodies, chronicle, rumors = _Bodies(), _Chronicle(), _Rumors()
+        book = PlaceBook.load() if npc == ANDRE else BOOK
+        guide = Guide(link, dialogue, talk, book, StoryGuard(None), chronicle,
+                      whereabouts=Whereabouts(link, book))
+        errands = Errands(link, dialogue, talk, guide, chronicle, bodies, rumors=lambda: rumors)
+        dialogue.extensions.append(errands)
+        await link.attach(npc)
+        conv = dialogue.open(npc, "Traveler")
+        await dialogue.say_as_player(npc, f"He needs you to go to the {destination} and meet him there.")
+        goal, = errands.goals.values()
+        assert goal.npc == npc and goal.do == "visit"
+        assert "Stay here" not in conv.history[-1].content and "Stay here" not in str(fake.received)
+        assert len(llm.calls) == 1
+        errands.tick(goal.start)
+        assert goal.state == "agreed" and not bodies.acts
+        await link.detach(npc)
+        await _until(lambda: npc not in talk.attached)
+        monkeypatch.setattr(dialogue, "speaking", lambda _: False)
+        errands._load()
+        goal, = errands.goals.values()
+        errands.tick(goal.start)
+        await _until(lambda: bool(bodies.acts))
+        who, action, args = bodies.acts[0]
+        assert (who, action, args["waypoint"], args["arrive"]) == (npc, "start_activity", waypoint, True)
+        bodies.end.set_result("arrived")
+        await _until(lambda: goal.state == "done")
+        assert len(chronicle.facts("goal_done")) == 1 and not chronicle.facts("gave")
+        assert "You went to" in conv.history[-1].content
+
+
+@pytest.mark.parametrize("heard,reply", [
+    ("Don't go to the mill.", "I'll go."),
+    ("Can you go to the mill?", "I won't go."),
+    ("Go to the mill.", "I'll go if you pay."),
+    ("Go to the mill.", "I'll go to the harbor."),
+    ("Where is the market?", "I'll go."),
+    ("Go to the mill or the harbor.", "I'll go."),
+    ("Where should you go to find work?", "I'll go."),
+    ("Did you go to the mill?", "I'll go."),
+    ("He said, “Go to the mill.”", "I'll go."),
+])
+def test_no_implicit_travel_on_refusal_or_ambiguity(heard, reply):
+    assert not visit_agreement(visit_request(heard), reply)
+
+
+@pytest.mark.parametrize("reply,accept", [("I'll go.", True), ("I won't go.", False)])
+async def test_only_the_named_recipient_can_agree_to_a_delegated_trip(monkeypatch, reply, accept):
+    monkeypatch.setenv("GAME_LANG", "en")
+    fake = FakeGame(branch="A")
+    llm = FakeBackend(script=[
+        FakeStep("Tess, go to Lobart's mill."),
+        FakeStep(reply, [ToolCall("set_intent", {"goal": "keep_routine"})]),
+    ], delay=0)
+    async with connected(fake) as link:
+        dialogue = DialogueManager(link, llm, PersonaProvider(None))
+        talk = TalkDesk(link, dialogue)
+        floor = GroupTalk(link, dialogue, talk)
+        chronicle, rumors = _Chronicle(), _Rumors()
+        guide = Guide(link, dialogue, talk, BOOK, StoryGuard(None), chronicle,
+                      whereabouts=Whereabouts(link, BOOK))
+        errands = Errands(link, dialogue, talk, guide, chronicle, _Bodies(), rumors=lambda: rumors)
+        dialogue.extensions.extend([floor, errands])
+        await fake.roster(person(LOBART, "Henry", 2), person(HILDA, "Tess", 3), person(PECK, "Ben", 4))
+        await _until(lambda: len(talk.people) == 3)
+        await link.attach(HILDA)
+        dialogue.open(LOBART, "Henry")
+        await dialogue.say_as_player(LOBART, "Send someone to the mill.")
+        await _until(lambda: len(llm.calls) >= 2)
+        await dialogue.conversations[HILDA].reply
+        assert [(g.npc, g.do, g.to) for g in errands.goals.values()] == (
+            [(HILDA, "visit", "FARM1_MILL")] if accept else []
+        )
+        assert {t.name for t in llm.calls[1][2]} == {"set_intent"}
 
 
 async def test_what_an_errand_may_be():

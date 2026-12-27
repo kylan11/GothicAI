@@ -174,6 +174,65 @@ def _travel_promise(reply: str) -> str:
     return parts[0]
 
 
+_SEND = re.compile(
+    r"(?:^|[,.!?;:—]\s*|\b(?:you to|you|please|you must|you should)\s+)"
+    r"(?:go|travel|head|walk|report|make your way) (?:over )?to (?:the )?"
+    r"([\w '’-]+?)(?= and | then | right now\b| now\b| please\b|[,.!?;:—]|$)", re.I
+)
+_DEPART = re.compile(
+    r"\bi(?:'ll| will|'m| am) (?:go|head|travel|walk|report|make my way|going|heading|on my way)\b"
+    r"(?=$|[.!…,;]| (?:there|now|(?:over )?to)\b)"
+    r"(?! to (?:my|the|our) (?:chest|work|business|duties)\b)"
+)
+_INQUIRE = re.compile(
+    r"\b(?:i(?:'ll| will| shall)|let me) (?:be )?(?:go )?"
+    r"(?:ask(?:ing)?|question(?:ing)?|check with|speak to) "
+    r"(?!(?:you|myself|again|around|one|no|for|a question)\b)\w+"
+)
+
+
+def visit_request(text: str) -> str:
+    """Only recover a single immediate destination in a direct request."""
+    text = text.strip().lower().replace("’", "'")
+    if re.search(
+        r"\b(?:not|don't|never|can't|won't|if|unless|later|tomorrow|after|instead|or|when|why|where)\b"
+        r"|[\"“”«»]|\b(?:did|do|have) you\b|\band (?:go|travel|head|walk|report) to\b", text,
+    ):
+        return ""
+    places = _SEND.findall(text)
+    return places[0].strip() if len(places) == 1 else ""
+
+
+def visit_agreement(destination: str, reply: str) -> bool:
+    text = reply.lower().replace("’", "'")
+    if not destination or not _DEPART.search(text):
+        return False
+    if re.search(r"""["“”«»?]|\b(?:if|unless|later|tomorrow|first|once|after|when|maybe|"""
+                 r"""instead|gold|pay|can't|won't|cannot|not|with you|follow me)\b""", text):
+        return False
+    for action in _DEPART.finditer(text):
+        tail = text[action.end():].lstrip()
+        if tail and not re.match(r"[.!…,;]|(?:now|there)\b", tail):
+            target = re.match(r"(?:over )?to (?:the )?([\w '’-]+?)(?= and | now\b|[,.!;:—]|$)", tail)
+            if not target or target[1].strip() != destination:
+                return False
+    return True
+
+
+def commitment(line: str) -> str:
+    """Keep these promises out of speech and memory until the corresponding action succeeds."""
+    text = line.lower().replace("’", "'")
+    if _INQUIRE.search(text) or re.search(
+        r"(?:^|[,—]\s*)question \w+ about\b|\blet me hear it from \w+'s own mouth\b", text
+    ):
+        return "ask_witness"
+    if _DEPART.search(text) or re.search(
+        r"\bi'll (?:see (?:to )?this (?:matter )?at|be there|meet \w+ there)\b", text
+    ):
+        return "visit"
+    return ""
+
+
 def guide_agreement(heard: str, reply: str) -> str:
     """Return a promised destination only for a direct invitation and a clear offer to lead."""
     if session_language() != "en":

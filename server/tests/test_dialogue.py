@@ -3390,6 +3390,41 @@ async def test_local_ptt_caches_only_known_focus_and_never_acts():
     conn.send.assert_not_awaited()
 
 
+async def test_local_prefill_reuses_topics_before_clock_and_refreshes_them():
+    class Topics:
+        title = "The road is closed."
+
+        async def prepare(self, npc):
+            pass
+
+        def situation(self, npc):
+            return self.title
+
+        def question_context(self, npc, text):
+            return ""
+
+    llm = FakeBackend()
+    llm.warm_on_ptt = True
+    fake = FakeGame()
+    async with connected(fake) as link:
+        dm = DialogueManager(link, llm, PersonaProvider(None))
+        await link.attach(HILDA)
+        conv = dm.open(HILDA, "Hilda")
+        topics = Topics()
+        dm.extensions.append(topics)
+        before, *_ = await dm._situation(conv, None)
+        snap = link.snapshots[HILDA]
+        world = snap.world.model_copy(update={"minute": 43})
+        link.snapshots[HILDA] = snap.model_copy(update={"world": world})
+        after, *_ = await dm._situation(conv, None)
+        assert before != after
+        assert before.split("Time:")[0] == after.split("Time:")[0]
+        assert topics.title in after.split("Time:")[0]
+        topics.title = "The road is open."
+        updated, *_ = await dm._situation(conv, None)
+        assert topics.title in updated and "closed" not in updated
+
+
 async def test_local_warmup_cannot_replay_an_outdated_situation():
     llm = FakeBackend("All right.", delay=0)
     llm.warm_on_ptt = True

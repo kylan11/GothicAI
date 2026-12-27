@@ -478,6 +478,12 @@ class WorldPack:
             if lore_data is not None:
                 shared = (WorldPack.default().lore_data or {}).get("world_facts", [])
                 lore_data["world_facts"] = copy.deepcopy(shared)
+            if places_data is not None:
+                places = (WorldPack.default().places_data or {}).get("places", [])
+                aliases = {p["id"]: p["aliases"] for p in places if p.get("aliases")}
+                for place in places_data["places"]:
+                    if place["id"] in aliases:
+                        place["aliases"] = list(aliases[place["id"]])
         _extract_persona_extras(prompts, biographies, traits, habits)
 
         base_voices = (

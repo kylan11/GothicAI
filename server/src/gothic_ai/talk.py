@@ -260,6 +260,33 @@ def calls(text: str) -> list[str]:
     return out
 
 
+def addresses(text: str) -> list[list[str]]:
+    """English vocatives, including a greeting or a missing comma before a direct request."""
+    out = []
+    for stretch in _STRETCH.findall(text):
+        phrase = words(stretch)
+        if phrase[:1] in (["hey"], ["hello"], ["hi"]):
+            phrase = phrase[1:]
+        if phrase:
+            out.append(phrase)
+    return out
+
+
+def addressed(phrases: list[list[str]], name: str) -> bool:
+    parts = words(name)
+    if not parts:
+        return False
+    for phrase in phrases:
+        if phrase[:len(parts)] != parts:
+            continue
+        rest = phrase[len(parts):]
+        if not rest or (
+            rest[0] in {"can", "could", "will", "would", "do", "are", "did"} and rest[1:2] == ["you"]
+        ):
+            return True
+    return False
+
+
 def named(phrase: list[str], name: str, called: list[str] | None = None) -> float | None:
     """How far from `name` the nearest word of the phrase is, if the name is there (None: it is not): in any
     case form ("Лобарт, ...", "скажи Лобарту"), and among the words the hero calls someone by (`calls`)
@@ -353,7 +380,8 @@ def addressee(
     ours: Callable[[str], bool] = lambda npc: False,
     lead: Callable[[str], int] = lambda npc: 0,
 ) -> Addressee | None:
-    """Whom the hero speaks to: a name in the phrase; to several of those around («пацаны»), outside a
+    """Whom the hero speaks to: a direct address in English, otherwise a name in the phrase; to several
+    of those around («пацаны»), outside a
     fight, the one he looks at, else the one who leads (`lead`, by its character card), else the nearest,
     his companions (`ours`) only when there is nobody else; his focus, the one fighting him close by («Воу,
     ты чего?» — whoever is not ours), the current partner, one of the npc's of a `scene` (two who were just
@@ -379,6 +407,16 @@ def addressee(
         e = min(others, key=lambda e: (-lead(e.id.upper()), e.earshot))
         return Addressee(e.id.upper(), e.name, "group")
 
+    if session_language() == "en":
+        # A mention, even of a whole name, need not change the conversation partner.
+        direct = addresses(text)
+        targets = [e for e in alive.values() if addressed(direct, e.name)]
+        if targets:
+            e = min(targets, key=lambda e: (e.earshot > NAME_CM, e.id != focus, e.id != partner, e.earshot))
+            return Addressee(e.id.upper(), e.name, "name") if e.earshot <= NAME_CM else None
+        if several and any(p in (["everyone"], ["guys"], ["you", "two"], ["you", "all"]) for p in direct):
+            return to_group()
+        phrase, by = [], []
     near = [
         (d, e, named(by, e.name, by) is not None)
         for e in alive.values()

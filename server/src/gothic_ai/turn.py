@@ -31,6 +31,7 @@ class ToolOutcome:
     output: str  # what the model is told if the turn goes on
     status: OutcomeStatus
     continue_turn: bool = False  # an accepted call opened a next action for this turn
+    confirmation: str = ""  # what the NPC can promise after the world accepted the action
 
     @property
     def needs_reply(self) -> bool:

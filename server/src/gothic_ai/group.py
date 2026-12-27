@@ -44,10 +44,12 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .dialogue import DialogueManager
+from .dialogue_text import visit_request
 from .game import GameError, GameLink
+from .gamedata import session_language
 from .llm import Tool, ToolCall
 from .protocol import GameMessage, Loading, PttCancel, PttStop, Snapshot
-from .talk import calls, named
+from .talk import addressed, addresses, calls, named
 from .turn import ToolOutcome
 
 if TYPE_CHECKING:
@@ -203,7 +205,7 @@ class GroupTalk:
             and not self.asks(to)
             and not self.witness(to)
         ):
-            self._give_word(npc, name, to)
+            self._give_word(npc, name, to, text)
 
     def participants(self) -> dict[str, Member]:
         """Those in the conversation now: near the hero and on their feet, while it goes on."""
@@ -236,14 +238,19 @@ class GroupTalk:
         """Whom of those near the hero the npc's line calls by name: «Браго, …», «…, Браго!» (talk.calls), the
         speaker near him too. Of two by one name («Бандит»), the one who was in the conversation last."""
         npc = npc.upper()
-        by = calls(line)
-        if not by or not self._near_hero(npc):
+        if not self._near_hero(npc):
             return None
-        found = [
-            (d, e)
-            for other, e in self.talk.people.items()
-            if other != npc and self._near_hero(other) and (d := named(by, e.name)) is not None
-        ]
+        direct = addresses(line) if session_language() == "en" else None
+        by = calls(line)
+        found = []
+        for other, e in self.talk.people.items():
+            if other == npc or not self._near_hero(other):
+                continue
+            if direct is not None:
+                if addressed(direct, e.name):
+                    found.append((0.0, e))
+            elif (d := named(by, e.name)) is not None:
+                found.append((d, e))
         if not found:
             return None
 
@@ -255,7 +262,7 @@ class GroupTalk:
         who = self._calls[npc] = e.id.upper()
         return who
 
-    def _give_word(self, speaker: str, name: str, to: str) -> None:
+    def _give_word(self, speaker: str, name: str, to: str, text: str) -> None:
         """`speaker` called `to` by name: it answers first after `speaker`, its voice one of the round's
         three; with none left, the last of those still waiting gives up its own. Its lines go to `speaker`."""
         phrase = self.talk.last
@@ -284,6 +291,13 @@ class GroupTalk:
         self.seats.insert(at + 1, seat)
         log.info("%s answers %s next: %s", to, speaker, ", ".join(s.npc for s in self.seats if not s.dropped))
         self.dialogue.open(to, e.name)
+        destination = ""
+        if session_language() == "en":
+            prefix = e.name.lower() + ","
+            for sentence in text.split("."):
+                if sentence.strip().lower().startswith(prefix):
+                    destination = visit_request(sentence.strip()[len(prefix):])
+                    break
         turn = self.dialogue.event_turn(
             to,
             ANSWER_CUE.format(name=name),
@@ -292,6 +306,7 @@ class GroupTalk:
             tools=("set_intent",),
             kind=ANSWER,
             to=speaker,
+            destination=destination,
         )
         if turn is None:  # it is in a turn of its own: that one thinks with these words in mind
             seat.dropped = True
@@ -423,6 +438,8 @@ class GroupTalk:
             # its own lines, not those of the npc's next turn: that one may wait for this seat (Cavalorn,
             # Brago, Cavalorn: 2026-10-14 the two waited for each other until Brago's line was given up)
             if not s.ready or (heard and self.dialogue.audible(s.npc, s.id)):
+                return True
+            if not heard and seat.kind == ANSWER and self.dialogue.synthesizing(s.npc):
                 return True
         return False
 

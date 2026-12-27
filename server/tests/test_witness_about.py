@@ -2,7 +2,7 @@
 
 import pytest
 
-from gothic_ai.llm import Message, ToolCall
+from gothic_ai.llm import FakeBackend, Message, ToolCall
 from gothic_ai.sightings import Sighting
 from gothic_ai.storyguard import StoryGuard
 from gothic_ai.witnesses import HERO, Inquiry, Witnesses
@@ -193,6 +193,54 @@ def test_legacy_testimony_timestamp_and_new_subject_are_read_without_confusion()
                         "at": AT_8, "minute": AT_8 + 60})
     assert (old.about, old.at) == (HERO, AT_8)
     assert (new.about, new.at) == (MALETH, AT_8)
+
+
+@pytest.mark.parametrize("about", ["PLAYER", " None ", "null", "PC_HERO", "HERO", None])
+async def test_local_witness_question_turn_keeps_the_real_meeting_and_claim(monkeypatch, about):
+    monkeypatch.setenv("GAME_LANG", "en")
+    fake = FakeGame(branch="A")
+    called = {"who": "Mira", "said": "Some bandits attacked me near the farm", "about": about}
+    llm = FakeBackend(
+        "Bandits on the road again? I'll question Mira myself. Wait here until I return.",
+        delay=0, chunk=2, tool_calls=[ToolCall("ask_witness", called)],
+    )
+    llm.name = "local"
+    async with connected(fake) as link:
+        w = World(link, fake, llm)
+        fake.npc_states[ANDRE]["name"] = "Mira"
+        conv = w.dialogue.open(LOBART, "Tess")
+        await w.dialogue.say_as_player(LOBART, "Well, some bandits attacked me near the farm yesterday.")
+        q, = w.witnesses.inquiries.values()
+        assert (q.witness, q.about, q.said) == (ANDRE, HERO, called["said"])
+        assert len(llm.calls) == 1
+        assert conv.history[-1].content == "Bandits on the road again? I'll ask Mira when we next meet."
+        assert "Wait here" not in str(fake.received)
+        fake.hour, fake.minute = 18, 5
+        await w.witnesses.tick()
+        testimony, = w.chronicle.facts("testimony")
+        assert testimony["witness"] == ANDRE and not w.witnesses.inquiries
+
+
+@pytest.mark.parametrize("promise", ["I'll ask Mira.", "Let me check with Mira."])
+@pytest.mark.parametrize("who,said", [
+    ("Nobody", "I fought a wolf"), ("Mira", "I stole three swords"), ("Miranda", "I fought a wolf"),
+])
+async def test_no_spoken_investigation_for_an_invalid_witness_or_claim(monkeypatch, who, said, promise):
+    monkeypatch.setenv("GAME_LANG", "en")
+    fake = FakeGame(branch="A")
+    llm = FakeBackend(
+        f"{promise} Wait here.",
+        delay=0, tool_calls=[ToolCall("ask_witness", {"who": who, "said": said, "about": "PLAYER"})],
+    )
+    llm.name = "local"
+    async with connected(fake) as link:
+        w = World(link, fake, llm)
+        fake.npc_states[ANDRE]["name"] = "Mira"
+        conv = w.dialogue.open(LOBART, "Tess")
+        await w.dialogue.say_as_player(LOBART, "I fought a wolf.")
+        assert not w.witnesses.inquiries
+        assert [m.content for m in conv.history if m.role == "assistant"] == ["I can't verify that."]
+        assert promise not in str(fake.received)
 
 
 async def test_nullable_about_uses_the_hero_route_for_strict_model_tool_calls():

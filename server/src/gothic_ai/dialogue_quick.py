@@ -47,7 +47,10 @@ class DialogueQuickMixin:
         self._cancel_ptt_warm()
         if npc is None or self._svm_down.get(npc):
             return
-        if any(c.reply is not None and not c.reply.done() for c in self.conversations.values()):
+        if any(
+            (c.reply is not None and not c.reply.done()) or self.synthesizing(c.npc)
+            for c in self.conversations.values()
+        ):
             return
         conv = self.open(npc, self._nearby[npc][0], warm=False)
         if not conv.warm_situation or getattr(self.llm, "last_cache_key", npc) != npc:
