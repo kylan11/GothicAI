@@ -3347,6 +3347,32 @@ async def test_local_warmup_cannot_replay_an_outdated_situation():
     assert "offers a sword" not in latest
 
 
+async def test_local_warmup_prepares_a_returning_partner_after_a_different_prompt():
+    llm = FakeBackend("All right.", delay=0)
+    llm.warm_on_ptt = True
+    fake = FakeGame()
+    async with connected(fake) as link:
+        dm = DialogueManager(link, llm, PersonaProvider(None))
+        talk = TalkDesk(link, dm)
+        await fake.roster({"id": XARDAS, "name": "Xardas", "distance": 100})
+        await _until(lambda: XARDAS in dm._nearby)
+        assert talk.begin(XARDAS, "Xardas")
+        await dm.say_as_player(XARDAS, "Hello.")
+        llm.last_cache_key = HILDA
+        dm._focus = XARDAS
+        dm._prewarm_focus()
+        await dm._ptt_warm
+        assert len(llm.calls) == 2 and "Xardas" in llm.calls[-1][0]
+        llm.last_cache_key = XARDAS
+        dm.prewarm_listeners(None)
+        assert len(llm.calls) == 2
+        llm.last_cache_key = None
+        dm.prewarm_listeners(None)
+        await dm._ptt_warm
+        assert len(llm.calls) == 3 and "Xardas" in llm.calls[-1][0]
+        assert llm.max_token_limits[-2:] == [1, 1]
+
+
 async def test_local_ptt_warmup_yields_to_the_actual_reply():
     llm = FakeBackend(first=60)
     llm.warm_on_ptt = True

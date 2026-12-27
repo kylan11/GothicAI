@@ -27,6 +27,7 @@ from .base import (
     ToolCall,
     ToolChoice,
     ToolResult,
+    Usage,
 )
 
 log = logging.getLogger(__name__)
@@ -49,6 +50,7 @@ class OpenAICompatBackend:
         self.warm_on_ptt = name == "local" and self._client.base_url.host in ("127.0.0.1", "::1", "localhost")
         self._id_slot_supported = True
         self.timings: dict[int, dict[str, Any]] = {}
+        self.last_cache_key: str | None = None
 
     async def aclose(self) -> None:
         await self._client.close()
@@ -148,8 +150,12 @@ class OpenAICompatBackend:
         slot = QUICK_SLOT.get()
         if slot is not None:
             self.timings.pop(slot, None)
+        if self.warm_on_ptt:
+            self.last_cache_key = cache_key
+            kwargs["stream_options"] = {"include_usage": True}
+        usage = None
         client_timings: dict[str, float] = {}
-        started = time.monotonic() if grammar is not None else None
+        started = time.monotonic() if grammar is not None or self.warm_on_ptt else None
         try:
             stream = await self._create(
                 model=self.model, messages=chat, stream=True, **kwargs
@@ -157,8 +163,17 @@ class OpenAICompatBackend:
             if started is not None:
                 client_timings["client_headers_ms"] = round((time.monotonic() - started) * 1000, 1)
             async for chunk in stream:
-                if slot is not None and (timings := getattr(chunk, "timings", None)):
-                    self.timings[slot] = dict(timings)
+                if timings := getattr(chunk, "timings", None):
+                    if slot is not None:
+                        self.timings[slot] = dict(timings)
+                    if self.warm_on_ptt:
+                        for key in ("cache_n", "prompt_n", "prompt_ms", "predicted_n", "predicted_ms"):
+                            if isinstance(timings.get(key), (int, float)):
+                                client_timings[key] = timings[key]
+                if self.warm_on_ptt and (counts := getattr(chunk, "usage", None)):
+                    details = getattr(counts, "prompt_tokens_details", None)
+                    usage = Usage(input_tokens=counts.prompt_tokens, output_tokens=counts.completion_tokens,
+                                  cached_tokens=getattr(details, "cached_tokens", 0) or 0)
                 if not chunk.choices:
                     continue
                 delta = chunk.choices[0].delta
@@ -185,9 +200,10 @@ class OpenAICompatBackend:
                 if stream is not None:
                     await stream.aclose()  # release the slot when a short line is cut or yields priority
             finally:
-                if started is not None and slot is not None:
+                if started is not None:
                     client_timings["client_total_ms"] = round((time.monotonic() - started) * 1000, 1)
-                    self.timings.setdefault(slot, {}).update(client_timings)
+                    if slot is not None:
+                        self.timings.setdefault(slot, {}).update(client_timings)
         if structured:
             calls = {0: {"id": "proposal", "name": structured.name, "arguments": text}}
             text = ""
@@ -206,7 +222,7 @@ class OpenAICompatBackend:
             )
             items.append(call)
             yield call
-        yield Done(text, tuple(items))
+        yield Done(text, tuple(items), usage=usage, timing=client_timings or None)
 
 
 def chat_messages(messages: Sequence[Item]) -> list[dict[str, Any]]:

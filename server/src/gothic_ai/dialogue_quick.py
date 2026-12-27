@@ -50,7 +50,7 @@ class DialogueQuickMixin:
         if any(c.reply is not None and not c.reply.done() for c in self.conversations.values()):
             return
         conv = self.open(npc, self._nearby[npc][0], warm=False)
-        if not conv.warm_situation:
+        if not conv.warm_situation or getattr(self.llm, "last_cache_key", npc) != npc:
             self._start_local_warm(conv)
 
     def prewarm(self, npc: str) -> None:
@@ -97,10 +97,15 @@ class DialogueQuickMixin:
         """Push-to-talk warms up to three npc's: the focused one (even before a first conversation)
         and the nearest recent partners or fighters. Focus goes last, freshest in the three slots."""
         focus = focus.upper() if focus else None
+        local = getattr(self.llm, "warm_on_ptt", False)
+        if local and not focus and (partner := self.current_partner()) is not None:
+            if partner in self._nearby and not self._svm_down.get(partner):
+                focus = partner
         reuse = focus == self._warm_focus and self._ptt_warm is not None
+        if reuse and self._ptt_warm.done() and getattr(self.llm, "last_cache_key", focus) != focus:
+            reuse = False
         if not reuse:
             self._cancel_ptt_warm()
-        local = getattr(self.llm, "warm_on_ptt", False)
         self._ptt_held = local
         can_warm = local or hasattr(self.quick, "prewarm")
         if focus in self._nearby and focus not in self.conversations and can_warm:

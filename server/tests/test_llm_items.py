@@ -241,6 +241,36 @@ async def test_fake_backend_records_the_temperature_of_each_request():
     assert llm.temperatures == [0.6, None]
 
 
+async def test_local_turn_keeps_cache_and_prefill_timings_without_pinning_a_slot():
+    from gothic_ai.llm import make_backend
+
+    backend = make_backend("local", base_url="http://127.0.0.1:9/v1")
+
+    async def create(**kwargs):
+        assert kwargs["stream_options"]["include_usage"] and "extra_body" not in kwargs
+
+        async def chunks():
+            delta = SimpleNamespace(content="Welcome.", tool_calls=None)
+            yield SimpleNamespace(choices=[SimpleNamespace(delta=delta)])
+            yield SimpleNamespace(
+                choices=[], timings={"cache_n": 400, "prompt_n": 50, "prompt_ms": 120, "text": "ignored"},
+                usage=SimpleNamespace(prompt_tokens=450, completion_tokens=2,
+                                      prompt_tokens_details=SimpleNamespace(cached_tokens=400)),
+            )
+
+        return chunks()
+
+    backend._client.chat.completions.create = create
+    try:
+        _, done = [e async for e in backend.stream(instructions="", messages=[])]
+        assert done.usage.input_tokens == 450 and done.usage.cached_tokens == 400
+        assert done.timing["prompt_ms"] == 120 and "text" not in done.timing
+        assert done.timing["client_total_ms"] >= done.timing["client_first_token_ms"]
+        assert not backend.timings
+    finally:
+        await backend.aclose()
+
+
 async def test_required_local_proposal_preserves_empty_arguments_without_emitting_speech():
     from gothic_ai.llm import make_backend
     from gothic_ai.showrunner import PROPOSE_TOOL
