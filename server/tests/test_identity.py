@@ -76,10 +76,13 @@ def test_imported_stock_backgrounds_follow_the_server_and_yield_to_mods(tmp_path
     symbol = "NONE_100_XARDAS"
     old = {"biographies": {symbol: "Old text."}}
     (root / "prompts.json").write_text(json.dumps(old))
+    (root / "lore.json").write_text('{"world_facts":[]}')
     assert WorldPack.from_dir(root, game_id="base_gothic").biographies == old["biographies"]
     (tmp_path / "base-files.json").write_text("{}")
     stock = WorldPack.from_dir(root, game_id="base_gothic")
     assert stock.biographies == WorldPack.default().biographies
+    assert stock.lore_data["world_facts"] == WorldPack.default().lore_data["world_facts"]
+    assert WorldPack.from_dir(root, game_id="other").lore_data["world_facts"] == []
     (root / "world.json").write_text(json.dumps({"id": "base_gothic", "is_gothic_default": True}))
     assert WorldPack.from_dir(tmp_path).biographies == stock.biographies
     assert WorldPack.from_dir(root, game_id="other").biographies == old["biographies"]
@@ -87,6 +90,9 @@ def test_imported_stock_backgrounds_follow_the_server_and_yield_to_mods(tmp_path
     overlay.mkdir()
     (overlay / "prompts.json").write_text(json.dumps({"biographies": {symbol: "Mod text."}}))
     assert stock.with_overlays([overlay]).biographies[symbol] == "Mod text."
+    (overlay / "lore.json").write_text('{"world_facts":[{"ru":"Город"}]}')
+    assert stock.with_overlays([overlay]).lore_data["world_facts"][-1]["ru"] == "Город"
+    assert json.loads((root / "lore.json").read_text()) == {"world_facts": []}
     assert json.loads((root / "prompts.json").read_text()) == old
 
 

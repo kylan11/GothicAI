@@ -16,6 +16,7 @@ from gothic_ai.game import GameLink
 from gothic_ai.journal import Journal
 from gothic_ai.llm import Done, LLMError, LLMEvent, Message, TextDelta, Tool, ToolCall, ToolResult
 from gothic_ai.llm.fake import FakeBackend, FakeStep
+from gothic_ai.lore import Lore
 from gothic_ai.persona import MOOD_DELIVERY, PersonaProvider
 from gothic_ai.protocol import Hello, LineStarted, NpcDied, NpcRoster, Snapshot, SvmLine
 from gothic_ai.scenarios import basics as scenarios
@@ -23,6 +24,7 @@ from gothic_ai.talk import TalkDesk
 from gothic_ai.trace import TraceWriter
 from gothic_ai.tts import Speech, TtsClient, TtsError
 from gothic_ai.turn import REFUSAL_MAX, refusal_note
+from gothic_ai.worldpack import WorldPack
 from tests.fake_game import FakeGame, connected
 
 XARDAS = "NONE_100_XARDAS"
@@ -636,6 +638,40 @@ async def test_amending_refreshes_automatic_tools_and_continues_only_when_accept
                 assert not any(e["kind"] == "tools_changed" for e in trace["events"])
     finally:
         await link_cm.__aexit__(None, None, None)
+
+
+async def test_armor_lead_reaches_the_first_reply_without_polluting_the_next_prefill():
+    npc = "BAU_4300_ADDON_CAVALORN"
+    llm = FakeBackend("Try Khorinis.", delay=0)
+    llm.warm_on_ptt = True
+    async with connected(FakeGame()) as link:
+        dm = DialogueManager(link, llm, PersonaProvider(None))
+        dm.extensions.append(Lore(WorldPack.default().lore_data, None, None))
+        conv = dm.open(npc, "Cavalorn", warm=False)
+        conv.history.append(Message("assistant", "There is no more Old Camp or New Camp."))
+        await dm._turn(conv, Message("user", "Where can I find good armor around here?"), "player")
+        context = llm.calls[-1][1][-2].content
+        assert "Old Camp and New Camp broke up" in context
+        assert "Matteo sells armor" in context and "Hagen" not in context
+        assert "Matteo" not in conv.warm_situation
+        await dm._turn(conv, Message("user", "Why are you here?"), "player")
+        assert "Matteo" not in llm.calls[-1][1][-2].content
+
+
+async def test_streamed_aside_is_absent_from_speech_and_history():
+    fake = FakeGame()
+    tts = OneVoiceTts(0.01)
+    line = "Seek him in the town hall in Khorinis."
+    async with connected(fake) as link:
+        llm = FakeBackend("[Hmm... let me think. I have not seen him lately.] " + line, chunk=1, delay=0)
+        dm = DialogueManager(link, llm, PersonaProvider(None), tts=tts)
+        conv = dm.open(XARDAS, "Xardas")
+        await dm._turn(conv, Message("user", "Where is Lord Hagen?"), "player")
+        await _until(lambda: fake.statuses[-1:] == ["idle"])
+    assert " ".join(tts.requested) == " ".join(fake.said) == line
+    subtitles = [m["text"] for m in fake.received if m["type"] == "chat_text"]
+    assert subtitles[-1] == line and all("think" not in text for text in subtitles)
+    assert conv.history[-1].content.strip() == line
 
 
 async def test_english_tool_words_survive_in_streamed_speech():

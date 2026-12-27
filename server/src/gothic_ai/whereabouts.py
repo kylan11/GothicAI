@@ -111,7 +111,10 @@ class Whereabouts:
             return person
         if (place := self.named(what, here)) is not None:
             return self.place(npc, place, here)
-        return f"You know no nearby place called {what!r} and have seen no one by that name recently."
+        return (
+            f"You know no nearby place called {what!r} and have seen no one by that name recently. "
+            "If you don't know, say so. Do not invent directions."
+        )
 
     def place(self, npc: str, place: Place, here: Sequence[float] | None) -> str:
         """A place in words: its kind, how far and which way, its ways in, what is next to it, whom the npc

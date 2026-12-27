@@ -5,6 +5,7 @@ from gothic_ai.places import PlaceBook
 from gothic_ai.protocol import Look, NpcView, PlayerState
 from gothic_ai.sightings import HERO, Mind, Sighting
 from gothic_ai.whereabouts import Whereabouts
+from gothic_ai.worldpack import WorldPack
 
 CAVALORN = "BAU_4300_ADDON_CAVALORN"
 BOOK = {
@@ -45,6 +46,22 @@ def _where(*, sightings: list[Sighting] = (), sees: list[Look] = (), now: int = 
     view = NpcView(npc=CAVALORN, name="Кавалорн", waypoint="NW_XARDAS_STAIRS_04", sees=list(sees))
     seen = SimpleNamespace(mind=lambda npc: Mind(list(sightings)), now=now)
     return Whereabouts(link, PlaceBook(BOOK), sightings=seen, desk=_Desk(view))  # type: ignore[arg-type]
+
+
+def test_hagen_has_a_public_post_but_a_direct_sighting_wins():
+    pack = WorldPack.default()
+    book = PlaceBook(pack.places_data)
+    lore = Lore(pack.lore_data, book, None)
+    link = SimpleNamespace(snapshots={}, player=None)
+    where = Whereabouts(link, book, lore=lore)
+    for npc in ("NONE_100_XARDAS", CAVALORN):
+        answer = where.where(npc, "Lord Hagen")
+        assert "town hall in the Upper Quarter of Khorinis" in answer and "CITY_CITYHALL" in answer
+        assert "town hall" in lore.question_context(npc, "Where is Lord Hagen?")
+        assert lore.question_context(npc, "What about Hagenberg?") is None
+    sight = Look(id="PAL_200_HAGEN", name="Hagen", distance=300)
+    where.desk = _Desk(NpcView(npc=CAVALORN, name="Cavalorn", sees=[sight]))
+    assert where.where(CAVALORN, "Lord Hagen").startswith("Hagen is in sight")
 
 
 def test_a_cave_by_its_kind_the_nearest_with_its_way_in_and_who_was_seen_there():

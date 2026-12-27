@@ -328,6 +328,7 @@ class Fact:
     who: tuple[str, ...]
     ru: str
     en: str
+    keywords: tuple[str, ...] = ()
 
     @property
     def text(self) -> str:
@@ -389,6 +390,7 @@ class Lore:
                 tuple(str(w).upper() for w in f.get("who", ())),
                 f["ru"],
                 f.get("en", ""),
+                tuple(str(k).casefold() for k in f.get("keywords", ())),
             )
             for f in data.get("world_facts", ())
             if isinstance(f, dict) and f.get("ru")
@@ -472,6 +474,14 @@ class Lore:
             return None
         lines = [f"- {f.text}" for _, f in sorted(shown, key=lambda df: df[0])[:SHOWN_MAX]]
         return "What you know about nearby places and people:\n" + "\n".join(lines)
+
+    def question_context(self, npc: str, question: str) -> str | None:
+        """Supply relevant public facts before speech starts, even without a tool call."""
+        words = set(re.findall(r"\w+", question.casefold()))
+        facts = [f.text for f in self.known(npc) if f.keywords and not words.isdisjoint(f.keywords)]
+        if not facts:
+            return None
+        return "Relevant local knowledge: " + " ".join(facts[:RECALLED])
 
     def recall(self, npc: str, query: str) -> str | None:
         """Its facts the query's words meet, of their places' names too."""

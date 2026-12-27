@@ -179,10 +179,17 @@ def test_ready_line_is_sent_immediately_and_face_tags_need_following_words(tag, 
     assert "discarded face tags without following words" in caplog.text
 
 
-def test_long_brackets_and_unclosed_ones_are_text():
-    long = "[" + "очень длинная ремарка, совсем не метка" + "]"
-    assert "".join(p for p in _run(MoodTags(), long + " да") if isinstance(p, str)) == long + " да"
-    assert _run(MoodTags(), "Цена [пять") == ["Цена ", "[пять"]
+def test_bracketed_asides_stay_private_across_every_stream_boundary():
+    assert _run(MoodTags(), "[sly", "ly) Maybe.") == [" Maybe."]
+    assert _run(MoodTags(), "[I wonder (quietly) where he is.] Speak.") == [" Speak."]
+    aside = "[Hmm... let me think. [angry] I have not seen him lately.]"
+    for split in range(len(aside) + 1):
+        assert _run(MoodTags(), "Listen. ", aside[:split], aside[split:] + "[neutral]Go.") == [
+            "Listen. ", MoodTag("neutral"), "Go.",
+        ]
+    tags = MoodTags()
+    assert _run(tags, "Да. [пять", "x" * 10000) == ["Да. "]
+    assert _run(tags, "Next.") == ["Next."]
 
 
 def test_game_text_preserves_unicode_and_drops_markdown():

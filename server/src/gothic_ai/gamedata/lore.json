@@ -1,6 +1,29 @@
 {
  "version": 1,
  "world": "NEWWORLD.ZEN",
+ "world_facts": [
+  {
+   "dialog": "",
+   "ru": "После падения Барьера Старый и Новый лагеря распались. Их торговцы разошлись.",
+   "en": "The Barrier has fallen. The Old Camp and New Camp broke up and their traders scattered. Neither camp is a place to buy supplies anymore."
+  },
+  {
+   "dialog": "",
+   "place": "CITY_CITYHALL",
+   "who": ["PAL_200_HAGEN"],
+   "keywords": ["hagen", "хаген", "хагена"],
+   "ru": "Лорд Хаген командует паладинами. Обычно он принимает посетителей в ратуше Верхнего квартала Хориниса.",
+   "en": "Lord Hagen commands the paladins. His usual post is the town hall in the Upper Quarter of Khorinis."
+  },
+  {
+   "dialog": "",
+   "place": "CITY_SHOP02",
+   "who": ["VLK_416_MATTEO"],
+   "keywords": ["matteo", "armor", "armour", "маттео", "броню", "броня", "доспехи"],
+   "ru": "Маттео продаёт доспехи в лавке на улице ремесленников в Хоринисе.",
+   "en": "Matteo sells armor at his shop on the craftsmen's street in the lower quarter of Khorinis."
+  }
+ ],
  "npcs": {
   "BAU_4300_ADDON_CAVALORN": [
    {

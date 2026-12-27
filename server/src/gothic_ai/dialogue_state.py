@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from .dialogue_text import (
     _SENTENCE_END,
+    BracketFragment,
     CueTag,
     FeltTag,
     MoodTag,
@@ -219,7 +220,7 @@ class TurnState:
     reply: str  # chat entry id of this turn's text
     splitter: SentenceSplitter
     started: float
-    moods: MoodTags = field(default_factory=MoodTags)
+    moods: MoodTags = field(default_factory=lambda: MoodTags(keep_fragments=True))
     mood: Mood | None = None  # of the lines being said (the model's last tag)
     cues: list[SayCue] = field(default_factory=list)
     felt: tuple[Mood, int] | None = None
@@ -309,6 +310,12 @@ class TurnState:
                 self.pending_text = ""
 
         for p in pieces:
+            if isinstance(p, BracketFragment):
+                # Arrays in discarded tool arguments still count toward balanced syntax.
+                if self.discarded_text:
+                    self.discarded_text += self.pending_text + p.raw
+                    self.pending_text = ""
+                continue
             if not isinstance(p, str):
                 finish_word()
                 if isinstance(p, MoodTag) or not self.discarded_text:

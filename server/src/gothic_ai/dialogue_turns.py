@@ -144,7 +144,14 @@ class DialogueTurnsMixin:
             situation_text += "\n" + quick_hint
         if kind == "player" and not quick and not react and getattr(self.llm, "warm_on_ptt", False):
             conv.warm_situation = situation_text
-        request: list[Item] = [*conv.history, Message("developer", situation_text), trigger]
+        # A question's facts belong to this turn only, outside the cached prefill.
+        context = ""
+        if kind == "player":
+            for ext in self.extensions:
+                lookup = getattr(ext, "question_context", None)
+                if lookup is not None and (facts := lookup(conv.npc, trigger.content)):
+                    context += "\n" + facts
+        request: list[Item] = [*conv.history, Message("developer", situation_text + context), trigger]
         now = time.monotonic()
         lines = (*conv.earlier_lines, *conv.last_lines)
         conv.earlier_lines = [line for line in lines if self._to_hear(conv, line, now)]
@@ -199,7 +206,7 @@ class DialogueTurnsMixin:
                         state.tools = self._offered(conv.npc, state.sight)
                     if sound:
                         situation_text += str(self._prompt("sound_said", SOUND_SAID)).format(sound)
-                    request = [*conv.history, Message("developer", situation_text), trigger]
+                    request = [*conv.history, Message("developer", situation_text + context), trigger]
                 status = await self._steps(conv, state, request, trace)
             if state.text:
                 await self.link.send(

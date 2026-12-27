@@ -283,7 +283,7 @@ class SentenceSplitter:
 
 # The model starts a reply (or a sentence where the mood changes) with a tag: "[angry] Опять ты?". Russian
 # words and near synonyms are taken too: the model sometimes writes them.
-MOOD_TAG_MAX = 24  # longer text in square brackets is not a tag
+MOOD_TAG_MAX = 24  # bound candidate tags even if a stage direction never closes
 _MOOD_ALIASES: dict[str, Mood] = {
     "calm": "neutral",
     "спокойно": "neutral",
@@ -351,52 +351,65 @@ class FeltTag:
     felt: Mood
 
 
-SpeechPiece = str | MoodTag | CueTag | FeltTag
+@dataclass(frozen=True)
+class BracketFragment:
+    raw: str
+
+
+SpeechPiece = str | MoodTag | CueTag | FeltTag | BracketFragment
 
 
 class MoodTags:
-    """Takes mood tags out of the model's streamed text: the text goes on to the chat and the voice, a tag
-    becomes the mood of the lines after it. Other short text in square brackets is a stage direction and
-    is not said either. A tag split between two pieces of the stream waits for its end."""
+    """Strip bracketed asides from speech and turn short, complete tags into animation cues."""
 
-    def __init__(self) -> None:
-        self._buf = ""
+    def __init__(self, *, keep_fragments: bool = False) -> None:
+        self._keep_fragments = keep_fragments
+        self._depth = 0
+        self._tag: str | None = None
 
     def feed(self, text: str) -> list[SpeechPiece]:
-        self._buf += text
         out: list[SpeechPiece] = []
-        while self._buf:
-            i = self._buf.find("[")
-            if i < 0:
-                out.append(self._buf)
-                self._buf = ""
-                break
-            if i > 0:
-                out.append(self._buf[:i])
-                self._buf = self._buf[i:]
-            j = self._buf.find("]")
-            if j < 0:
-                if len(self._buf) <= MOOD_TAG_MAX + 1:
-                    break  # the rest of the tag has not come yet
-                out.append("[")  # too long for a tag: plain text
-                self._buf = self._buf[1:]
-                continue
-            tag, self._buf = self._buf[1:j], self._buf[j + 1 :]
-            if len(tag) > MOOD_TAG_MAX:
-                out.append(f"[{tag}]")
-            elif (mood := mood_of(tag)) is not None:
-                out.append(MoodTag(mood))
-            elif (cue := _CUE_ALIASES.get(tag.strip().lower())) is not None:
-                out.append(CueTag(cue))
-            elif tag.strip().lower().startswith("felt:"):
-                felt = mood_of(tag.strip()[5:])
-                if felt is not None and felt != "neutral":
-                    out.append(FeltTag(felt))
+        start = 0
+        for i, char in enumerate(text):
+            if char == "[":
+                if not self._depth:
+                    if start < i:
+                        out.append(text[start:i])
+                    start = i
+                self._tag = None if self._depth else ""
+                self._depth += 1
+            elif self._depth and (
+                char == "]" or (char == ")" and self._tag and self._tag.isalpha())
+            ):  # A single mood word sometimes ends with a mismatched parenthesis.
+                self._depth -= 1
+                if self._depth:
+                    continue
+                if self._keep_fragments:
+                    out.append(BracketFragment(text[start : i + 1]))
+                start = i + 1
+                tag, self._tag = self._tag, None
+                if tag is None:
+                    continue
+                if (mood := mood_of(tag)) is not None:
+                    out.append(MoodTag(mood))
+                elif (cue := _CUE_ALIASES.get(tag.strip().lower())) is not None:
+                    out.append(CueTag(cue))
+                elif tag.strip().lower().startswith("felt:"):
+                    felt = mood_of(tag.strip()[5:])
+                    if felt is not None and felt != "neutral":
+                        out.append(FeltTag(felt))
+            elif self._tag is not None:
+                self._tag = self._tag + char if len(self._tag) < MOOD_TAG_MAX else None
+        if not self._depth and start < len(text):
+            out.append(text[start:])
+        elif self._depth and self._keep_fragments and start < len(text):
+            out.append(BracketFragment(text[start:]))
         return out
 
     def flush(self) -> list[SpeechPiece]:
-        rest, self._buf = self._buf, ""
-        return [rest] if rest else []
+        self._depth = 0
+        self._tag = None
+        return []
 
 
 # --- conversation -------------------------------------------------------------------
