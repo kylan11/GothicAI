@@ -15,7 +15,7 @@ Concurrent sessions have picked the same number while another PR was pending. Re
 
 Reservations
 
-None.
+v70 — reserved: main (native item sale prices)
 
 ### Changes by version
 
