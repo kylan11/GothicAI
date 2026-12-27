@@ -305,8 +305,11 @@ int32_t World::guildOfRoom(const Tempest::Vec3& pos) {
 
 int32_t World::guildOfRoom(std::string_view portalName) {
   size_t b = portalName.find(':');
-  if(b==std::string::npos)
+  if(b==std::string::npos) {
+    if(auto* sector = portalAt(portalName))
+      return sector->guild;
     return -1;
+    }
   b++;
 
   size_t e=portalName.find('_');

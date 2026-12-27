@@ -61,6 +61,25 @@ HeroDeed::Person resolveRoomOwner(Npc& hero, std::string_view portal) {
   return {};
   }
 
+std::string_view ownershipRoom(World& world, const Tempest::Vec3& pos) {
+  const auto from = pos+Tempest::Vec3(0,50,0);
+  constexpr float depth = 500;
+  auto* physics = world.physic();
+  if(physics->terrainReady(from,from-Tempest::Vec3(0,depth,0))) {
+    const auto hasSector = [](const DynamicWorld::RayLandResult& hit) {
+      return hit.hasCol && hit.sector!=nullptr && hit.sector[0]!='\0';
+      };
+    auto ground = physics->landRay(from,depth);
+    if(!hasSector(ground)) // A shelf or the chest itself can hide the floor.
+      ground = physics->floorRay(from,depth);
+    if(hasSector(ground))
+      return ground.sector;
+    }
+  // The BSP covers distant rooms even when the chest origin is below the floor.
+  const auto room = world.roomAt(from);
+  return room.empty() ? world.roomAt(pos) : room;
+  }
+
 }
 
 HeroDeed::AnimalVictim HeroDeed::classifyAnimal(const Npc& victim) {
@@ -110,23 +129,7 @@ std::shared_ptr<HeroDeed> HeroDeed::snapshot(Npc& hero, std::string_view kind, N
   d->culprit = person(hero);
   d->heroGuild = int32_t(hero.guild());
   d->position = hero.position();
-  if(ownershipPosition==nullptr) {
-    d->room = hero.portalName();
-    } else {
-    // A preflight happens before the actor walks there. Read the target's
-    // native ground material (the same source as MoveAlgo::portalName), with
-    // the BSP sector as fallback, rather than borrowing the actor's old room.
-    // A target on a table, a shelf or a chest's own mesh first meets that prop, which has no sector:
-    // the room is the world floor under it, as MoveAlgo keeps the last floor room under a standing npc.
-    const auto from = *ownershipPosition+Tempest::Vec3(0,50,0);
-    const auto hasSector = [](const DynamicWorld::RayLandResult& hit) {
-      return hit.hasCol && hit.sector!=nullptr && hit.sector[0]!='\0';
-      };
-    auto ground = world.physic()->landRay(from,500);
-    if(!hasSector(ground))
-      ground = world.physic()->floorRay(from,500);
-    d->room = hasSector(ground) ? std::string_view(ground.sector) : world.roomAt(*ownershipPosition);
-    }
+  d->room = ownershipPosition==nullptr ? hero.portalName() : ownershipRoom(world,*ownershipPosition);
   d->roomGuild = world.guildOfRoom(d->room);
   d->roomOwner = resolveRoomOwner(hero,d->room);
   if(auto* wp = world.findWayPoint(hero.position()))

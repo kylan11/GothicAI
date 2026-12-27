@@ -553,6 +553,7 @@ async def chests_scenario(
     chest, and go to take it out). The hero goes up to Brago in the bandits' cave below Xardas's tower and,
     unseen, takes the gold out of the chest there; then asks Brago for a bow. Given: Brago takes the bow
     from his chest. The separate live `chests_lobart` scenario keeps the model's own decision. Checks:
+    - remote: Onar's farmhouse chest is visible before the hero travels to the farm;
     - access: a nearby street routine gives no access to the locked city tower;
     - chest: Brago's key gives him access to the chest with the bow;
     - knows: Brago's situation tells what lies in it, as he knows: the bow and the gold too;
@@ -571,6 +572,12 @@ async def chests_scenario(
         results[name] = f"{'done' if ok else 'failed'}{f' ({detail})' if detail != '' else ''}"
 
     bow, gold = item, "ITMI_GOLD"
+    farm = await link.npc_chests("BAU_900_ONAR")
+    check(
+        "remote",
+        any(c.id == "MOB_75897_3831_-9396" and c.why == "home" for c in farm),
+        [(c.id, c.why) for c in farm],
+    )
     shop = await link.npc_chests("VLK_458_RUPERT")
     check(
         "access",
@@ -583,6 +590,11 @@ async def chests_scenario(
     off.given("дано: Браго берёт лук из сундука", who=npc, when="продай", calls=[fetch])
     off.silent("дано: Браго молчит (решение идти к сундуку принято)", who=npc, when="продай")
     off.silent("дано: Браго молчит (вернулся от сундука)", who=npc, when=BACK)
+
+    # Keep the second bandit from attacking the buyer during the chest trip.
+    guard, post = "BDT_1015_BANDIT_L", "NW_FARM1_FIELD_06"
+    await link.debug("npc_goto", npc=guard, waypoint=post)
+    await link.npc_act(guard, "start_activity", state="ZS_STAND_WP", waypoint=post, minutes=120, place=False)
 
     def dist() -> float:
         return talk.people[npc].distance / 100 if npc in talk.people else -1.0

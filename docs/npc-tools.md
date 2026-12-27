@@ -36,7 +36,7 @@ The spoken language is defined by the game session (`game.language` / `GAME_LANG
 - [perception.py](../server/src/gothic_ai/perception.py) gives both models visible NPC, familiar names and `look`; [characters.py](../server/src/gothic_ai/characters.py) — character cards for words and decisions. When you load a save, the `npc_views` timer is reset; the rollback of the game clock does not delay the following messages.
 - [group.py](../server/src/gothic_ai/group.py) conducts a general conversation: neighbors hear lines, speak in turn, can call each other. The Occultated responds in `answer` (only `set_intent`); it is not received by the one who is waiting for the answer of the witness, the questioning of the witness ( `testimony` move) and the witness who is called `ask_witness`: he speaks only on his own prompt of the testimony. [interject.py](../server/src/gothic_ai/interject.py) intervention through a rapid model; when the witness is asked, she does not ask.
 - [guide.py](../server/src/gothic_ai/guide.py)  [meetings.py](../server/src/gothic_ai/meetings.py) makes appointments through a deal; [errands.py](../server/src/gothic_ai/errands.py) executes the instructions "to tell" and "take": near the body, far away the final fact.
-- [chests.py](../server/src/gothic_ai/chests.py): NPC he goes to his chest and remembers the contents; discovery of the missing when opened.
+- [chests.py](../server/src/gothic_ai/chests.py) tracks what an NPC remembers about each chest. The NPC discovers missing items on opening it. When checking [ownership](../OpenGothic/common/game/herodeed.cpp) outside the loaded terrain, the engine reads the room and its guild from the world map. Near the player it can also check the floor under the item.
 
 The fact of the accepted transaction is recorded immediately after the exchange, before the following requests for the game: the paid secret is already available while the transaction window closes. Common vanilla effects of `tell_secret` do not repeat for different mysteries or bandits; game errors return as a tool failure, and the repeat after a timeout is checked against the native disclosure variable.
 
@@ -62,6 +62,8 @@ content-convert npc-snapshot "$WORK/base" "$WORK/snapshot"
 Copy `$WORK/snapshot/items.json` to the reference path on the machine running the AI server. The snapshot carries the English program fingerprint and covers 896 of 897 vanilla item constructors. The broken Eye of Innos uses game state and retains its in-game name. Keep the generated files outside git. Russian and Polish sessions use the same reference. The usual session language continues to govern NPC speech and subtitles.
 
 ## Plan and log
+
+2026-12-27. The `chests` scenario checks Onar's chests while the player is still near Xardas. Keep physics streaming enabled for this check. A floor query on the distant farm used to abort the game when the server checked ownership after loading a save.
 
 2026-12-27. Tested automatic conversations in the English game. Approach either Khorinis gate in a fresh game without pressing a key. The guard stops the player and opens the original menu. Choose End and stand still. The guard should give the next warning only when the player advances. Greg and Lothar also started their scripted greetings. Canthar had no eligible greeting and stayed quiet.
 
