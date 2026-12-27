@@ -57,6 +57,7 @@ class SpeechDirector final {
     void onChatText(World& world, const rapidjson::Value& msg);
     void onChatStatus(World& world, const rapidjson::Value& msg);
     void onTranscript(const rapidjson::Value& msg);
+    void onDialogChosen(Npc& npc);
     void onHush(World& world, const rapidjson::Value& msg);
     void onDealShow(World& world, const rapidjson::Value& msg);
     void onDealHide(std::string_view deal);

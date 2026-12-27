@@ -66,6 +66,7 @@ void SpeechDirector::onStartLoading() {
   playerVoice.finish();
   if(chat!=nullptr) {
     chat->closeInput();
+    chat->clearLines();
     chat->hideDeal("");
     }
   voices.clear();  // the world and its sound device are about to go
@@ -406,6 +407,12 @@ void SpeechDirector::tickVoices(World& world, uint64_t now) {
         v.effect.setPosition(npc->mapHeadBone());
     if(v.drainedAt==0 && v.buf->isDrained()) {
       v.drainedAt = now;
+      // Rendering stalls can leave the game clock behind the audio device.
+      if(!v.overlay && lastLine.contains(v.npc) && lastLine.at(v.npc)==v.line) {
+        auto* npc = resolveNpc(world,v.npc,v.npcId,&v.npcMissing);
+        if(npc!=nullptr && npc->speechLeft()>LineLibrary::VoicePauseMs)
+          npc->setAiOutputBarrier(LineLibrary::VoicePauseMs,false);
+        }
       Log::i("[ai] voice ",v.line," played, ",v.buf->durationMs()," ms");
       Bench::aiVoiceEnd(v.npc,v.buf->durationMs());
       }
@@ -456,6 +463,17 @@ void SpeechDirector::onChatStatus(World& world, const rapidjson::Value& msg) {
     chat->setStatus("");
   }
 
+void SpeechDirector::onDialogChosen(Npc& npc) {
+  if(dialogTurn==0 || AiNpc::npcSymbol(npc.world(),npc)!=dialogNpc)
+    return;
+  dialogTurn = 0;
+  if(chat!=nullptr) {
+    chat->setPartial("");
+    chat->setStatus("");
+    }
+  std::erase_if(voices,[&](const Voice& v) { return v.overlay && v.npcId==npc.entityId(); });
+  }
+
 void SpeechDirector::onTranscript(const rapidjson::Value& msg) {
   // what the player says: partial while he speaks, the final one as his line, to whom the server decided
   ensureChat();
@@ -472,7 +490,8 @@ void SpeechDirector::onTranscript(const rapidjson::Value& msg) {
   if(const auto turn = JsonRead::integer(msg,"dialog_id",0); turn!=0) {
     auto& host = GameHost::inst();
     World* world = host.activeWorld();
-    if(turn!=dialogTurn || toSym!=dialogNpc || world==nullptr || focusSymbol(*world)!=dialogNpc)
+    if(turn!=dialogTurn || toSym!=dialogNpc || world==nullptr || !host.dialogPartnerFn ||
+       !host.dialogPartnerFn() || focusSymbol(*world)!=dialogNpc)
       return;
     if(const auto choice = JsonRead::str(msg,"choice"); !choice.empty()) {
       chat->setPartial("");
@@ -501,7 +520,7 @@ void SpeechDirector::onTranscript(const rapidjson::Value& msg) {
   if(!to.empty())
     who.append(" -> ").append(to);
   const auto time = LineLibrary::durationFor(text);
-  chat->addLine(std::move(who),text,time);
+  chat->addLine(std::move(who),text,time,true);
 
   // the hero and the one he speaks to look at each other
   World* world = GameHost::inst().activeWorld();
@@ -521,7 +540,7 @@ void SpeechDirector::onHush(World& world, const rapidjson::Value& msg) {
   // the voice stops with its source
   voices.erase(std::remove_if(voices.begin(),voices.end(),[&](const Voice& v) { return v.npc==symbol; }),
                voices.end());
-  if(Npc* npc = AiNpc::npcBySymbol(world,symbol)) {
+  if(Npc* npc = AiNpc::npcBySymbol(world,symbol); npc!=nullptr && !GameHost::inst().isNpcInDialog(*npc)) {
     npc->setAiOutputBarrier(0,false);  // the line it was saying is over: its queue goes on
     npc->stopDlgAnim();                // gestures and lips
     }
@@ -863,7 +882,7 @@ void SpeechDirector::onLineStarted(const LineLibrary::Line& line) {
     }
   ensureChat();
   if(!line.reply.empty()) {
-    chat->extend(line.reply,line.time);  // its text is on screen already
+    chat->spokenLine(line.reply,line.text,line.time);
     return;
     }
   // keyed by the line: a hush cuts it (v15)

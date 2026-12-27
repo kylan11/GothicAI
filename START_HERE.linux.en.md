@@ -33,7 +33,8 @@ Gothic AI itself needs no administrator privileges and installs nothing system-w
 
 - Run `./Start-GothicAI.sh` from the Gothic AI directory. Keep the terminal open while playing. It runs the AI services, which stop automatically when the game exits. Use `./Start-GothicAI.sh --new` to start a new game.
 - Click an NPC and wait for the dialogue choices. Hold **T** to speak, or tap **T** to type and press Enter. Questions go to the person in the dialogue, even when you mention somebody else.
-- Reading a unique choice exactly runs that choice, including any quest or trade effects. You can still click it. Other wording starts a free conversation. NPCs can use their normal tools, and the menu refreshes when they change a quest.
+- Say a visible option to play the original scene. With a local model you can also ask in your own words. For example, “Which way to Khorinis?” can select “How can I get to the city?” The game applies the same quest effects and rules for repeating a topic as when you click. For options with a price in parentheses, stage directions and menu controls like END, click or say the full line.
+- If there is no clear match, the NPC can answer freely and use their usual tools. Both kinds of replies use the game's subtitle panel. You can still click any available choice.
 - Outside dialogue, **T** still works while moving, fighting or addressing a group.
 - The game automatically reads the prepared data linked to the selected Gothic II directory.
 - After setup, you can play without a browser.

@@ -28,6 +28,7 @@ from .journal import Journal
 from .protocol import (
     ChatStatus,
     ChatStatusCmd,
+    DialogChosen,
     DialogMenu,
     GameMessage,
     Loading,
@@ -318,6 +319,7 @@ class VoiceInput:
         self.player_face = player_face
         self.hints = hints
         self.active: _Utterance | None = None  # while the key is held
+        self._menu: DialogMenu | None = None  # recognition can finish after a click
         self._watchdog: asyncio.TimerHandle | None = None
         self._tasks: set[asyncio.Task[None]] = set()
         link.listeners.append(self._on_message)
@@ -328,7 +330,11 @@ class VoiceInput:
                 self.start(msg.focus, msg.audio, dialog=msg.dialog)
             case PttStop():
                 self.stop(recognize=True, focus=msg.focus)
+            case DialogChosen() if self._menu is not None:
+                self._menu = None
+                self.stop(recognize=False)
             case PttCancel() | Loading():
+                self._menu = None
                 self.stop(recognize=False)
 
     def start(
@@ -337,6 +343,7 @@ class VoiceInput:
         """`audio`: a recording to say instead of the microphone (only with `files`)."""
         if self.active is not None:
             self.stop(recognize=False)
+        self._menu = dialog
         loop = asyncio.get_running_loop()
         player_audio: PlayerAudio | None = None
         try:
@@ -430,6 +437,8 @@ class VoiceInput:
             return
         finally:
             utt.finished = True
+        if utt.dialog is not None and utt.dialog is not self._menu:
+            return
         log.info(
             "voice: %r (%.1fs of audio, %s, %.2fs after release, focus %s)",
             result.text,
@@ -461,7 +470,7 @@ class VoiceInput:
         self.heard(text, utt.focus, details)
 
     async def _partial(self, utt: _Utterance, text: str) -> None:
-        if not utt.finished:
+        if not utt.finished and (utt.dialog is None or utt.dialog is self._menu):
             await self.link.send(TranscriptCmd(text=text, final=False))
 
     async def _status(self, status: ChatStatus, detail: str | None = None) -> None:

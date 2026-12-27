@@ -9,10 +9,10 @@ from gothic_ai.crime_meet import Encounter
 from gothic_ai.dialogue import DialogueManager
 from gothic_ai.game import GameLink
 from gothic_ai.journal import Journal
-from gothic_ai.llm import FakeBackend, ToolCall
+from gothic_ai.llm import FakeBackend, FakeStep, ToolCall
 from gothic_ai.persona import PersonaProvider
-from gothic_ai.protocol import RosterEntry
-from gothic_ai.talk import TalkDesk, addressee, default_posture, fix_names
+from gothic_ai.protocol import DialogMenu, RosterEntry
+from gothic_ai.talk import TalkDesk, addressee, default_posture, fix_names, match_menu_choice
 from tests.fake_game import FakeGame, connected
 from tests.fakes import FakeDecider
 from tests.test_crime_react import card
@@ -251,6 +251,7 @@ def test_cli_name_fix_is_enabled_unless_disabled(monkeypatch, flags):
     [
         ("  i can help!", ["I can help.", "End"], "I can help."),
         ("I can help", ["I can help.", "I can help!"], None),
+        ("How could I get to the city?", ["How can I get to the city?"], "How can I get to the city?"),
         ("Where is Lobart?", ["Do you need help?", "End"], None),
     ],
 )
@@ -271,6 +272,75 @@ async def test_native_menu_targets_the_speaker_and_runs_only_a_unique_choice(tex
             await _until(lambda: bool(fake.said))
             assert fake.says[-1][0]["overlay"] and fake.says[-1][0]["npc"] == XARDAS
         assert not fake.attached
+    finally:
+        await cm.__aexit__(None, None, None)
+
+
+@pytest.mark.parametrize("answer", ["2", "0", "7", "2 or 1", ""])
+async def test_local_paraphrase_selects_only_a_valid_visible_title(answer):
+    fake = FakeGame()
+    llm = FakeBackend(script=[FakeStep(answer), FakeStep("Follow the road.")], delay=0)
+    llm.name = "local"
+    cm, _, _, talk = await _desk(fake, llm)
+    try:
+        options = ["I need weapons.", "How can I get to the city?", "END"]
+        menu = {"id": 13, "name": "Xardas", "choices": options}
+        await fake.roster(person(XARDAS, "Xardas", 2, activity="dialog"))
+        await fake.send(type="player_text", text="Which road leads to town?", focus=XARDAS, dialog=menu)
+        await _until(lambda: bool(fake.heard))
+        assert fake.heard[-1]["text"] == "Which road leads to town?"
+        assert fake.heard[-1]["dialog_id"] == 13
+        assert llm.sent_tools[0] == [] and llm.grammars[0] == 'root ::= "0" | "1" | "2" | "3"'
+        if answer == "2":
+            assert fake.heard[-1]["choice"] == options[1]
+            assert len(llm.calls) == 1 and not fake.said and talk.partner is None
+        else:
+            assert not fake.heard[-1].get("choice")
+            await _until(lambda: fake.said == ["Follow the road."])
+        assert not fake.attached
+    finally:
+        await cm.__aexit__(None, None, None)
+
+
+@pytest.mark.parametrize(
+    ("text", "title"),
+    [
+        ("Do you sell leather armor?", "Buy leather armor. (250 gold)"),
+        ("Can I learn from you?", "Become stronger (5 LP, 50 gold)"),
+        ("What is in your pocket?", "(Pickpocket)"),
+        ("Are we done?", "Goodbye. (END)"),
+        ("What if I joined you?", "I will join you."),
+        ("Where can I get a sword?", "I need a sword."),
+        ("Can you help me?", "Can I help you?"),
+    ],
+)
+async def test_bad_model_guess_cannot_trigger_a_cost_or_reverse_the_request(text, title):
+    llm = FakeBackend("1", delay=0)
+    llm.name = "local"
+    menu = DialogMenu(id=14, name="Trader", choices=[title, "What's new?"])
+    assert await match_menu_choice(llm, text, menu) is None
+    assert await match_menu_choice(llm, title, menu) == title
+
+
+async def test_model_cannot_disambiguate_titles_with_identical_wording():
+    llm = FakeBackend("2", delay=0)
+    llm.name = "local"
+    menu = DialogMenu(id=3, name="Farmer", choices=["I can help.", "I can help!"])
+    assert await match_menu_choice(llm, "Let me lend a hand.", menu) is None
+
+
+async def test_click_supersedes_a_pending_interpretation():
+    fake = FakeGame()
+    llm = FakeBackend("1", delay=0, first=0.1)
+    llm.name = "local"
+    cm, _, _, talk = await _desk(fake, llm)
+    try:
+        menu = {"id": 13, "name": "Xardas", "choices": ["How can I get to the city?", "END"]}
+        await fake.send(type="player_text", text="Which road leads to town?", focus=XARDAS, dialog=menu)
+        await _until(lambda: bool(llm.calls))
+        await fake.send(type="dialog_chosen", npc=XARDAS, node="DIA_XARDAS_EXIT")
+        await _until(lambda: not talk._tasks)
+        assert not fake.heard and not fake.said and talk.last is None
     finally:
         await cm.__aexit__(None, None, None)
 

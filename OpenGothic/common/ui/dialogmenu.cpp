@@ -123,42 +123,14 @@ void DialogMenu::tick(uint64_t dt) {
   // update();
   }
 
-void DialogMenu::drawTextMultiline(Painter &p, int x, int y, int w, int h, std::string_view txt, bool isPl) {
-  auto sz = processTextMultiline(nullptr,0,0,w,h,txt,isPl);
-  y+=std::max(0, (h-sz.h)/2);
-  processTextMultiline(&p,x,y,w,h,txt,isPl);
-  }
-
-Size DialogMenu::processTextMultiline(Painter* p, int x, int y, int w, int h, std::string_view txt, bool isPl) {
-  const float scale = GameHost::inst().widgetInterfaceScale(this);
-  const int   pdd   = int(10*scale);
-
-  auto fnt = Resources::font(scale);
-  Size ret = {0,0};
-  if(!isPl && other!=nullptr) {
-    y += fnt.pixelSize();
-    auto txt  = other->displayName();
-    auto sz   = fnt.textSize(w,txt.data());
-    if(p!=nullptr)
-      fnt.drawText(*p,x+(w-sz.w)/2,y,txt.data());
-    h     -= int(sz.h);
-    ret.w  = std::max(ret.w,sz.w);
-    ret.h += sz.h;
-    }
-
-  fnt = Resources::font(isPl ? Resources::FontType::Normal : Resources::FontType::Yellow, scale);
-
-  y     += fnt.pixelSize();
-  ret.h += fnt.pixelSize();
-  if(p!=nullptr) {
-    fnt.drawText(*p,x+pdd, y,
-                 w-2*pdd, h, txt, Tempest::AlignHCenter);
-    }
-  auto sz = fnt.textSize(w,txt);
-  ret.w  = std::max(ret.w,sz.w);
-  ret.h += sz.h;
-
-  return ret;
+void DialogMenu::setExternalSubtitle(std::string_view speaker, std::string_view text) {
+  if(externalSpeaker==speaker && externalText==text)
+    return;
+  externalSpeaker = speaker;
+  externalText = text;
+  if(!text.empty() && speechPartner()!=nullptr)
+    curentIsPl = speaker.empty();
+  update();
   }
 
 void DialogMenu::clear() {
@@ -365,6 +337,7 @@ void DialogMenu::onDoneText() {
   }
 
 void DialogMenu::close() {
+  setExternalSubtitle({},{});
   auto prevPl  = pl;
   auto prevNpc = other;
 
@@ -462,10 +435,49 @@ void DialogMenu::paintEvent(Tempest::PaintEvent &e) {
   const std::string_view locale = ModUiRenderer::defaultLocale();
 
   const uint64_t da = dlgAnimation ? ANIM_TIME : 0;
-  const bool showSub = (current.time > 0 && trade.isOpen() == InventoryMenu::State::Closed &&
-                        haveToShowSubtitles(curentIsPl));
+  // External subtitles use the same panel without taking over the script's output timer.
+  const bool external = current.time==0 && !externalText.empty() &&
+                        (state==State::Idle || speechPartner()!=nullptr);
+  const bool playerLine = external ? externalSpeaker.empty() : curentIsPl;
+  const std::string_view speaker = external ? std::string_view(externalSpeaker) :
+                                   (!playerLine && other!=nullptr ? other->displayName() : std::string_view{});
+  const auto& subtitle = external ? externalText : current.txt;
+  const bool showSub = (external || current.time>0) && trade.isOpen()==InventoryMenu::State::Closed &&
+                       haveToShowSubtitles(playerLine);
+  const bool showText = external || (current.time>da && current.time<current.msgTime+da);
   const bool showChoices = (!choice.empty() && trade.isOpen() == InventoryMenu::State::Closed &&
                             (choiceAnimTime > 0 || isChoiceMenuActive()));
+
+  auto drawSubtitle = [&](Rect box, const Texture2d* background) {
+    // The target health bar occupies the top of the screen outside a conversation.
+    if(state==State::Idle)
+      box.y = std::max(box.y,10 + int(36*scale));
+    const int pad = int(10*scale);
+    const int width = std::max(1,box.w-2*pad);
+    const auto& name = Resources::font(scale);
+    const auto& text = Resources::font(playerLine ? Resources::FontType::Normal : Resources::FontType::Yellow,scale);
+    const int nameH = speaker.empty() ? 0 : name.pixelSize();
+    const int contentH = nameH + text.textSize(width,subtitle).h;
+    box.h = std::max(box.h,contentH+2*pad);
+    if(background!=nullptr) {
+      float k = 1.f;
+      if(!external && da>0) {
+        if(current.time>current.msgTime+da)
+          k = 1.f-float(current.time-current.msgTime-da)/float(da);
+        else if(current.time<da)
+          k = float(current.time)/float(da);
+        }
+      const int dw = int(float(box.w)*k), dh = int(float(box.h)*k);
+      p.setBrush(*background);
+      p.drawRect(box.x+(box.w-dw)/2,box.y+(box.h-dh)/2,dw,dh,0,0,background->w(),background->h());
+      }
+    if(!showText)
+      return;
+    const int y = box.y+(box.h-contentH)/2+nameH;
+    if(!speaker.empty())
+      name.drawText(p,box.x+(box.w-name.textSize(speaker).w)/2,y,speaker);
+    text.drawText(p,box.x+pad,y+text.pixelSize(),width,0,subtitle,AlignHCenter);
+    };
 
   if(showSub || showChoices || choiceAnimTime > 0) {
     if(scr != nullptr && !scr->disabled) {
@@ -504,8 +516,8 @@ void DialogMenu::paintEvent(Tempest::PaintEvent &e) {
         };
       resolver.getString = [&](std::string_view key, std::string& out) -> bool {
         if(key == "dialog.subtitle") {
-          out = (showSub && current.time > da && current.time < current.msgTime + da)
-              ? current.txt
+          out = (showSub && showText)
+              ? subtitle
               : std::string{};
           return true;
           }
@@ -546,7 +558,7 @@ void DialogMenu::paintEvent(Tempest::PaintEvent &e) {
           continue;
 
         if(node.bind == "dialog.ambient_back") {
-          if(showSub && ambient == nullptr && !current.txt.empty()) {
+          if(showSub && ambient == nullptr && !subtitle.empty()) {
             const Texture2d* ambTex = !node.texture.empty() ? Resources::loadTexture(node.texture) : nullptr;
             if(ambTex == nullptr || ambTex->isEmpty()) {
               // ModUiRenderer renders fallback box only when subtitle is active
@@ -565,23 +577,7 @@ void DialogMenu::paintEvent(Tempest::PaintEvent &e) {
           if(ambTex == nullptr || ambTex->isEmpty())
             ambTex = ambient;
           if(ambTex != nullptr && !ambTex->isEmpty()) {
-            const Rect nr = ModUiRenderer::resolveNodeRect(node, 0, 0, w(), h(), scale);
-            int dlgW = nr.w;
-            int dlgH = nr.h;
-            if(current.time > current.msgTime + da) {
-              const float k = 1.f - float(current.time - current.msgTime - da) / float(std::max<uint64_t>(1, da));
-              dlgW = int(float(dlgW) * k);
-              dlgH = int(float(dlgH) * k);
-              } else if(current.time < da) {
-              const float k = float(current.time) / float(std::max<uint64_t>(1, da));
-              dlgW = int(float(dlgW) * k);
-              dlgH = int(float(dlgH) * k);
-              }
-            p.setBrush(*ambTex);
-            p.drawRect(nr.x + (nr.w - dlgW) / 2, nr.y + (nr.h - dlgH) / 2, dlgW, dlgH,
-                       0, 0, ambTex->w(), ambTex->h());
-            if(current.time > da && current.time < current.msgTime + da)
-              drawTextMultiline(p, nr.x, nr.y, nr.w, nr.h, current.txt, curentIsPl);
+            drawSubtitle(ModUiRenderer::resolveNodeRect(node,0,0,w(),h(),scale),ambTex);
             continue;
             }
           filteredRoot.push_back(node);
@@ -626,26 +622,8 @@ void DialogMenu::paintEvent(Tempest::PaintEvent &e) {
       } else {
       const int dw = std::min(w(), int(600 * scale));
       const int dh = int(100 * scale);
-      if(showSub) {
-        if(ambient != nullptr) {
-          int dlgW = dw;
-          int dlgH = dh;
-          if(current.time > current.msgTime + da) {
-            const float k = 1.f - float(current.time - current.msgTime - da) / float(std::max<uint64_t>(1, da));
-            dlgW = int(float(dlgW) * k);
-            dlgH = int(float(dlgH) * k);
-            } else if(current.time < da) {
-            const float k = float(current.time) / float(std::max<uint64_t>(1, da));
-            dlgW = int(float(dlgW) * k);
-            dlgH = int(float(dlgH) * k);
-            }
-          p.setBrush(*ambient);
-          p.drawRect((w() - dlgW) / 2, 20 + (dh - dlgH) / 2, dlgW, dlgH,
-                     0, 0, ambient->w(), ambient->h());
-          }
-        if(current.time > da && current.time < current.msgTime + da)
-          drawTextMultiline(p, (w() - dw) / 2, 20, dw, dh, current.txt, curentIsPl);
-        }
+      if(showSub)
+        drawSubtitle(Rect((w()-dw)/2,20,dw,dh),ambient);
       paintChoice(p, (w() - dw) / 2, 0, dw, h() - int(20 * scale), tex, nullptr, nullptr);
       }
     }

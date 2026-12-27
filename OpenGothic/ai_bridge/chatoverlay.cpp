@@ -23,7 +23,6 @@ namespace {
 constexpr size_t   MaxInput       = 300;
 constexpr size_t   MaxLog         = 32;
 constexpr size_t   OpenRows       = 6;   // entries shown while the input line is open
-constexpr size_t   SubtitleRows   = 3;   // entries shown as subtitles otherwise (the hero's line and replies)
 constexpr uint64_t LingerMs       = 2500;
 constexpr uint64_t PttHoldMs      = 300;    // T held longer than this is push-to-talk
 constexpr uint64_t PttMaxMs       = 30000;  // the key-up may never come (focus lost)
@@ -190,8 +189,10 @@ void ChatOverlay::pttReset() {
   tPendingText.clear();
   }
 
-void ChatOverlay::addLine(std::string speaker, std::string text, uint32_t showMs) {
+void ChatOverlay::addLine(std::string speaker, std::string text, uint32_t showMs, bool player) {
   Entry e;
+  e.player     = player;
+  e.inDialog   = GameHost::inst().isInDialog();
   e.speaker    = std::move(speaker);
   e.text       = std::move(text);
   e.shownUntil = Application::tickCount() + showMs + LingerMs;
@@ -206,7 +207,8 @@ void ChatOverlay::upsertLine(std::string_view key, std::string speaker, std::str
     if(it->key!=key)
       continue;
     it->text       = std::move(text);
-    it->shownUntil = std::max(it->shownUntil, Application::tickCount() + showMs + LingerMs);
+    if(it->spoken.empty())
+      it->shownUntil = std::max(it->shownUntil, Application::tickCount() + showMs + LingerMs);
     update();
     return;
     }
@@ -214,10 +216,11 @@ void ChatOverlay::upsertLine(std::string_view key, std::string speaker, std::str
   log.back().key = std::string(key);
   }
 
-void ChatOverlay::extend(std::string_view key, uint32_t showMs) {
+void ChatOverlay::spokenLine(std::string_view key, std::string_view text, uint32_t showMs) {
   for(auto it=log.rbegin(); it!=log.rend(); ++it)
     if(it->key==key) {
-      it->shownUntil = std::max(it->shownUntil, Application::tickCount() + showMs + LingerMs);
+      it->spoken = text;
+      it->shownUntil = Application::tickCount() + showMs + LingerMs;
       update();
       return;
       }
@@ -228,6 +231,7 @@ void ChatOverlay::cut(std::string_view key, std::string said) {
   for(auto it=log.rbegin(); it!=log.rend(); ++it) {
     if(it->key!=key)
       continue;
+    it->spoken.clear();
     if(said.empty()) {
       it->shownUntil = now;
       } else {
@@ -237,6 +241,13 @@ void ChatOverlay::cut(std::string_view key, std::string said) {
     update();
     return;
     }
+  }
+
+void ChatOverlay::clearLines() {
+  log.clear();
+  status.clear();
+  partial.clear();
+  update();
   }
 
 void ChatOverlay::setStatus(std::string text) {
@@ -256,8 +267,20 @@ void ChatOverlay::tick() {
     if(recording && held>=PttMaxMs)
       pttRelease();
     }
-  // repaint while something is on screen (cursor blink, subtitles expiring), and once after it is gone
-  const bool visible = GameHost::inst().isInDialog() || active || recording || !partial.empty() ||
+  auto& host = GameHost::inst();
+  if(host.dialogSubtitleFn) {
+    if(!log.empty() && (log.back().inDialog!=host.isInDialog() ||
+       (host.isInDialog() && host.dialogPartnerFn && !host.dialogPartnerFn())))
+      log.back().shownUntil = 0;
+    if(!hidden && !active && !recording && hasVisibleContent()) {
+      const auto& line = log.back();
+      host.dialogSubtitleFn(line.player ? std::string_view{} : std::string_view(line.speaker),
+                            line.spoken.empty() ? line.text : line.spoken);
+      } else {
+      host.dialogSubtitleFn({},{});
+      }
+    }
+  const bool visible = host.isInDialog() || active || recording || !partial.empty() ||
                        !status.empty() || hasVisibleContent() || !deal.id.empty() || featOnScreen();
   if(visible || wasVisible)
     update();
@@ -577,26 +600,29 @@ void ChatOverlay::paintChat(Painter& p) {
     return;
   const uint64_t now = Application::tickCount();
   std::vector<const Entry*> rows;
-  for(auto it=log.rbegin(); it!=log.rend(); ++it) {
-    if(inMenu ? rows.size()>=1 || it->shownUntil<=now :
-       (active ? rows.size()>=OpenRows : (rows.size()>=SubtitleRows || it->shownUntil<=now)))
-      break;
-    rows.insert(rows.begin(),&*it);
-    }
+  if(active && !inMenu)
+    for(auto it=log.rbegin(); it!=log.rend() && rows.size()<OpenRows; ++it)
+      rows.insert(rows.begin(),&*it);
   // one line under the subtitles: the player speaking, his words being recognized, or a status
   const bool extra = recording || !partial.empty() || !status.empty();
-  if(!active && !extra && rows.empty() && !inMenu)
+  const float scale = host.widgetInterfaceScale(this);
+  if(!active && !extra) {
+    if(inMenu && !hasVisibleContent()) {
+      auto& font = Resources::dialogFont(scale);
+      const auto label = AiText::choose("Hold T to speak or tap T to type","Przytrzymaj T, aby mówić, lub naciśnij T, aby pisać","Зажмите T, чтобы говорить, или нажмите T, чтобы написать");
+      font.drawText(p,0,h()-font.pixelSize()/2,w(),0,label,AlignHCenter);
+      }
     return;
-
-  const float scale = GameHost::inst().widgetInterfaceScale(this)*chatScale();
-  auto&       text  = Resources::font(FontName,Resources::FontType::Normal,  scale);
-  auto&       name  = Resources::font(FontName,Resources::FontType::Yellow,  scale);
-  auto&       hint  = Resources::font(FontName,Resources::FontType::Disabled,scale);
-  auto&       rec   = Resources::font(FontName,Resources::FontType::Red,     scale);
+    }
+  const float chatSize = scale*chatScale();
+  auto&       text  = Resources::font(FontName,Resources::FontType::Normal,  chatSize);
+  auto&       name  = Resources::font(FontName,Resources::FontType::Yellow,  chatSize);
+  auto&       hint  = Resources::font(FontName,Resources::FontType::Disabled,chatSize);
+  auto&       rec   = Resources::font(FontName,Resources::FontType::Red,     chatSize);
   const int   lineH = text.pixelSize();
   const int   pad   = std::max(8,lineH/2);
   // ~75 characters per line of the large font, at least 60% of the window
-  const int   boxW  = std::min(w()-2*pad, std::max(int(1000*scale), w()*3/5));
+  const int   boxW  = std::min(w()-2*pad, std::max(int(1000*chatSize), w()*3/5));
   const int   textW = boxW-2*pad;
   const int   x0    = (w()-boxW)/2;
 
@@ -605,20 +631,15 @@ void ChatOverlay::paintChat(Painter& p) {
     total += lineH + text.textSize(textW,r->text).h + pad/2;
   if(extra)
     total += lineH;
-  if(active || (inMenu && !extra && rows.empty()))
+  if(active)
     total += lineH;
   total += pad/2;
 
-  int y = inMenu ? pad : h() - 2*lineH - total;
+  int y = inMenu ? h()/5 : h() - 2*lineH - total;
   p.setBrush(Color(0.f,0.f,0.f,0.6f));
   p.drawRect(x0,y,boxW,total);
 
   y += pad;
-  if(inMenu && !active && !extra && rows.empty()) {
-    const auto label = AiText::choose("Hold T to speak or tap T to type","Przytrzymaj T, aby mówić, lub naciśnij T, aby pisać","Зажмите T, чтобы говорить, или нажмите T, чтобы написать");
-    name.drawText(p,x0+pad,y+lineH,label);
-    return;
-    }
   for(auto r:rows) {
     name.drawText(p,x0+pad,y+lineH,r->speaker);
     y += lineH;
@@ -650,7 +671,7 @@ void ChatOverlay::paintChat(Painter& p) {
   const int   cx = x0+pad + text.textSize(prompt+input.substr(0,cursor)).w;
   const float a  = float(now%1000)/1000.f;
   p.setBrush(Color(1.f,1.f,1.f,a<0.5f ? 1.f : 0.f));
-  p.drawRect(cx,y+2,std::max(1,int(scale)),lineH-4);
+  p.drawRect(cx,y+2,std::max(1,int(chatSize)),lineH-4);
   }
 
 void ChatOverlay::keyDownEvent(KeyEvent& e) {

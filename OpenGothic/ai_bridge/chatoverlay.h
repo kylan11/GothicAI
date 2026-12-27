@@ -61,11 +61,11 @@ class ChatOverlay final : public Tempest::UiOverlay {
     void closeInput();
     bool isInputOpen() const { return active; }
 
-    void addLine(std::string speaker, std::string text, uint32_t showMs);
+    void addLine(std::string speaker, std::string text, uint32_t showMs, bool player=false);
     // an entry that grows while the npc's reply is generated: added once, then updated in place
     void upsertLine(std::string_view key, std::string speaker, std::string text, uint32_t showMs);
-    // keep an entry on screen for at least `showMs` more (its lines are being spoken)
-    void extend(std::string_view key, uint32_t showMs);
+    void spokenLine(std::string_view key, std::string_view text, uint32_t showMs);
+    void clearLines();
     // the npc was interrupted: the entry keeps only what it said (`said`, empty: nothing) and fades
     void cut(std::string_view key, std::string said);
     void setStatus(std::string text);
@@ -105,6 +105,9 @@ class ChatOverlay final : public Tempest::UiOverlay {
       std::string key;
       std::string speaker;
       std::string text;
+      std::string spoken;
+      bool        player = false;
+      bool        inDialog = false;
       uint64_t    shownUntil = 0;
       };
 

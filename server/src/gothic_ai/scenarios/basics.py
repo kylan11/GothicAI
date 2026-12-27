@@ -17,6 +17,7 @@ from ..brain.reflex import Reflexes
 from ..budget import Budget
 from ..dialogue import DialogueManager
 from ..game import GameError, GameLink
+from ..gamedata import session_language
 from ..incidents import IncidentDesk
 from ..knowledge import Knowledge, Topic
 from ..llm import ToolCall
@@ -27,6 +28,7 @@ from ..persona import PersonaProvider, habits_of
 from ..protocol import (
     ActionResult,
     Detached,
+    DialogChosen,
     FollowEnded,
     GameMessage,
     LineStarted,
@@ -1491,11 +1493,16 @@ async def m5e_talk(
         if ok and any(line.voiced for line in lines_of(npc, t0)):
             finished = await _until(lambda: not dialogue.speaking(npc), 10)
             if finished:
-                # The game keeps the speech queue busy for a short breath after the audio.
-                await asyncio.sleep(0.5)
+                finished = await _until_async(
+                    lambda: link.snapshot(npc, fresh=True), lambda view: not view.npc.busy, 10
+                )
             distance = talk.people[npc].distance if npc in talk.people else None
             listening = "listen" in talk.held.get(npc, set())
             if finished and listening and distance is not None and distance <= 500:
+                check_city = session_language() == "en" and npc == "NONE_100_XARDAS"
+                if check_city:
+                    await link.story_effect(npc, [{"do": "knows", "info": "DIA_XARDAS_TODO"}])
+                    results["spoken_choice"] = "failed (missing city question)"
                 await link.start_talk(npc)
                 opened = await _until_async(link.dialog_menu, bool, 15)
                 entries = await link.dialog_menu()
@@ -1511,6 +1518,20 @@ async def m5e_talk(
                     results["voice_inside_menu"] = (
                         f"{'done' if spoken and same else 'failed'} ({heard()}; options preserved: {same})"
                     )
+                    city = "How can I get to the city?"
+                    if check_city and city in entries:
+                        node = "DIA_XARDAS_KHORINIS"
+                        chosen = asyncio.create_task(wait_message(
+                            link, DialogChosen, lambda m: m.npc == npc and m.node == node, 5
+                        ))
+                        await link.debug("type", text="How could I get to the city?")
+                        await chosen
+                        returned = await _until_async(link.dialog_menu, bool, 60)
+                        known = (await link.story_state(knows=[node]))["knows"][node]
+                        consumed = returned and known and city not in await link.dialog_menu()
+                        results["spoken_choice"] = (
+                            f"{'done' if consumed else 'failed'} ({node} heard: {known})"
+                        )
                     await link.story_effect(npc, [{"do": "end"}])
                     await _until_async(link.story_state, lambda state: not state["dialog"], 5)
                 results["native_dialog_after_voice"] = (

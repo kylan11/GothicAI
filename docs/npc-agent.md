@@ -4,7 +4,7 @@ Status: Two Contours, Live Conversation, Orders, Perception, and Knowledge Work;
 
 ## How it works now
 
-- **Speaking in dialogue.** When the NPC's choices are visible, hold T to speak or tap T to type. Reading one distinct title runs the original choice after the game checks the active speaker and list again. Other words go to that NPC, who can answer and use available tools while the game keeps control of the dialogue. Quest effects and changes from the director refresh the menu. Outside dialogue the server still listens for names, orders and group conversations.
+- **Speaking in dialogue.** When the NPC's choices are visible, hold T to speak or tap T to type. A unique title goes straight to the game. For other wording the local model can select a single equivalent option from the visible list. Options with parenthesized costs, stage directions and navigation controls require a click or the full title. The game checks the active speaker and choices again before running the script. Otherwise the NPC answers with the usual tools. Both paths use the native subtitle panel. Quest effects and changes from the director refresh the menu. Outside dialogue the server still listens for names, orders and group conversations.
 
 - After a voice response, the action key transmits the NPC held by the bridge to the regular dialogue, if it is free from speech, action and follow. The appearance of options on the menu checks `m5e` at Xardas.
 

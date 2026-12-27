@@ -222,6 +222,7 @@ MainWindow::~MainWindow() {
   Gothic::inst().closeInventoryFn   = nullptr;
   Gothic::inst().dialogPartnerFn     = nullptr;
   Gothic::inst().dialogRefreshFn     = nullptr;
+  Gothic::inst().dialogSubtitleFn    = nullptr;
   GameMusic::inst().stopMusic();
   device.waitIdle();
   takeWidget(&dialogs);
@@ -289,6 +290,9 @@ void MainWindow::setupUi() {
   Gothic::inst().dialogEntriesFn = [this]() { return dialogs.entries(); };
   Gothic::inst().dialogPartnerFn = [this]() { return dialogs.speechPartner(); };
   Gothic::inst().dialogRefreshFn = [this]() { dialogs.refreshChoices(); };
+  Gothic::inst().dialogSubtitleFn = [this](std::string_view who,std::string_view text) {
+    dialogs.setExternalSubtitle(who,text);
+    };
   Gothic::inst().dialogPickFn    = [this](size_t i) { return dialogs.pick(i); };
 
   Gothic::inst().onPrintScreen .bind(&dialogs,&DialogMenu::printScreen);

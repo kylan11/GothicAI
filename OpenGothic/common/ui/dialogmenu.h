@@ -40,6 +40,7 @@ class DialogMenu : public Tempest::Widget {
     std::vector<std::string> entries() const;
     Npc* speechPartner() const;
     void refreshChoices();
+    void setExternalSubtitle(std::string_view speaker, std::string_view text);
     bool                     pick(size_t i);
 
     void print      (std::string_view msg);
@@ -122,9 +123,6 @@ class DialogMenu : public Tempest::Widget {
     bool hasPrintMsg() const;
     bool haveToShowSubtitles(bool isPl) const;
 
-    void drawTextMultiline(Tempest::Painter& p, int x, int y, int w, int h, std::string_view txt, bool isPl);
-    Tempest::Size processTextMultiline(Tempest::Painter* p, int x, int y, int w, int h, std::string_view txt, bool isPl);
-
     void startTrade();
     void skipPhrase();
 
@@ -143,6 +141,7 @@ class DialogMenu : public Tempest::Widget {
 
     State                               state=State::Idle;
     Entry                               current;
+    std::string                         externalSpeaker, externalText;
     Tempest::SoundEffect                currentSnd;
     bool                                curentIsPl=false;
     int                                 camSide=-1;  // the side dialogCamera shot from last: a change is a cut

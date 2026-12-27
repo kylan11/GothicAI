@@ -149,7 +149,7 @@ Column "live case" - what of the behavior of the model this scenario leaves aliv
 | `m3` | reply | memory, preservation, voice | — |
 | `m5` | refusal, extradition, intentions | failure of the instrument, body before words | — |
 | `m5c` | the cap of the decisive model chooses the occupation and the fight | selection from the catalog, presence of a bench, chair, throne, saw and stove, refusal to respond to `ZS_OBSERVEPLAYER`, threat retention, words on the go | — |
-| `m5e` | Voice and text | In the world and inside Xardas's dialogue | — |
+| `m5e` | Voice and text | In the world and inside Xardas's dialogue. In English, check that a spoken variant of the city question runs its script and removes the choice | — |
 | `meet` | dawning | Meeting, Hopping and meet_kept – Code Meetings | `live_deals`: will |
 | `meet_missed` | same thing, the hero didn't come | The broken word and the return to routine | There is no separate live case of missing the meeting yet |
 | `mercy` | Lobart gives up | fight is worth it, AIV, mercy | — |

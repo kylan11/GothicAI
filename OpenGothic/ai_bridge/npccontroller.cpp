@@ -9,6 +9,7 @@
 #include <limits>
 
 #include "conversationtext.h"
+#include "linelibrary.h"
 #include "game/gamehost.h"
 #include "game/inventory.h"
 #include "game/storyscripthost.h"
@@ -1056,13 +1057,21 @@ void NpcController::perception(World& world, Npc& self, Npc& other, Npc* victim,
   if(it==npcs.end())
     return;
 
-  if(perc==PERC_ASSESSTALK && other.isPlayer() && self.hasPerc(perc) &&
-     !self.haveOutput() && !self.isVoiceSounding() && !it->act && !it->follow && !it->scripted) {
-    // Let the native talk state start before the routine can take over again.
-    release(&self,*it,false);
-    emitDetached(it->symbol,"native_dialog");
-    npcs.erase(it);
-    return;
+  if(perc==PERC_ASSESSTALK && other.isPlayer()) {
+    // The last voiced line includes a silent pause. Leave the timer intact for the native queue.
+    const auto left = self.speechLeft();
+    const bool pause = left>0 && left<=LineLibrary::VoicePauseMs;
+    if(self.hasPerc(perc) && !self.hasOutputQueued() && (pause || !self.isVoiceSounding()) &&
+       !it->act && !it->follow && !it->scripted) {
+      // Let the native talk state start before the routine can take over again.
+      release(&self,*it,false);
+      emitDetached(it->symbol,"native_dialog");
+      npcs.erase(it);
+      return;
+      }
+    Tempest::Log::i("[ai] ",it->symbol," native dialogue busy: handler=",self.hasPerc(perc),
+                    " speech_ms=",left," queued=",self.hasOutputQueued(),
+                    " voice=",self.isVoiceSounding()," action=",bool(it->act || it->follow || it->scripted));
     }
 
   const uint64_t now = world.tickCount();

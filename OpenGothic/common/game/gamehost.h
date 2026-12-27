@@ -256,6 +256,7 @@ class GameHost {
     std::function<std::vector<std::string>()>                            dialogEntriesFn;
     std::function<Npc*()>                                               dialogPartnerFn;
     std::function<void()>                                               dialogRefreshFn;
+    std::function<void(std::string_view,std::string_view)>                dialogSubtitleFn;
     std::function<bool(size_t)>                                          dialogPickFn;
     std::function<void(Serialize&)>                                      saveExtFn;
     std::function<void(Serialize*)>                                      sessionStartFn;

@@ -111,6 +111,7 @@ void AiBridge::Impl::bindHost() {
       return speech.isBusy();
       };
   graph.chosen  = [this](Npc& npc, const std::string& node) {
+    speech.onDialogChosen(npc);
     if(auto world = GameHost::inst().activeWorld())
       triggers.onDialog(*world,npc,node);
     };
