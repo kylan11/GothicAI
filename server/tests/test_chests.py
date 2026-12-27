@@ -68,9 +68,9 @@ def notes(dialogue: DialogueManager) -> list[str]:
     return [m.content for m in dialogue.conversations[BRAGO].history if m.role == "developer"]
 
 
-def take(*items: tuple[str, int]) -> FakeStep:
+def take(*items: tuple[str, int], target: str | None = None) -> FakeStep:
     moves = [{"item": i, "count": n} for i, n in items]
-    return FakeStep("Сейчас принесу.", [ToolCall(CHEST, {"take": moves, "put": [], "chest": None}, "c1")])
+    return FakeStep("Сейчас принесу.", [ToolCall(CHEST, {"take": moves, "put": [], "chest": target}, "c1")])
 
 
 @pytest.mark.parametrize(("lang", "question", "reply", "language"), [
@@ -121,10 +121,11 @@ async def test_no_chest_no_tool(tmp_path):
     assert CHEST not in [t.name for t in llm.calls[0][2]]
 
 
-async def test_it_goes_to_its_chest_and_takes_it_out(tmp_path):
+@pytest.mark.parametrize("target", [None, "None", "null", CAVE])
+async def test_it_goes_to_its_chest_and_takes_it_out(tmp_path, target):
     fake = FakeGame()
     fake.chests[BRAGO] = [chest()]
-    llm = FakeBackend(script=[take((BOW, 1)), FakeStep("")])
+    llm = FakeBackend(script=[take((BOW, 1), target=target), FakeStep("")])
     cm, dialogue, chests = await _desk(fake, llm, MemoryStore(tmp_path / "m.sqlite3"))
     try:
         dialogue.say_as_player(BRAGO, "Принеси свой лук.")
@@ -139,6 +140,38 @@ async def test_it_goes_to_its_chest_and_takes_it_out(tmp_path):
     assert BOW not in chests.known(BRAGO)[CAVE].items  # it knows it took it out
     # back from the chest it goes on talking (the bow in hand: a give, a deal), its chest's tool offered too
     assert llm.calls[-1][1][-1].content == BACK and CHEST in [t.name for t in llm.calls[-1][2]]
+
+
+@pytest.mark.parametrize("reason", ["another speaker", "walk failed", "timeout"])
+async def test_chest_keeps_the_transfer_but_does_not_resume_a_lost_conversation(tmp_path, reason):
+    fake = FakeGame()
+    fake.chests[BRAGO] = [chest()]
+    llm = FakeBackend(script=[take((BOW, 1)), FakeStep("Here I am!")])
+    cm, dialogue, chests = await _desk(fake, llm, MemoryStore(tmp_path / "m.sqlite3"))
+    partner = BRAGO
+    dialogue.current_partner = lambda: partner
+
+    async def back(npc):
+        nonlocal partner
+        if reason == "another speaker":
+            partner = "PC_PSIONIC"
+            return True
+        if reason == "timeout":
+            raise TimeoutError
+        return False
+
+    chests._back = back
+    try:
+        await dialogue.link.attach(BRAGO)
+        initial = dialogue.say_as_player(BRAGO, "Fetch your bow.")
+        await initial
+        await _until(lambda: any("You opened your chest" in n for n in notes(dialogue)), 5)
+        assert dialogue.conversations[BRAGO].reply is initial
+        assert len(llm.calls) == 1
+        assert fake.npc_items[BRAGO] == {BOW: 1}
+        assert BOW not in chests.known(BRAGO)[CAVE].items
+    finally:
+        await cm.__aexit__(None, None, None)
 
 
 async def test_what_was_taken_unseen_is_missing_when_it_looks(tmp_path):
@@ -185,19 +218,22 @@ async def test_npc_suspicion_runs_only_after_owner_opens_and_notices_missing(tmp
     store.close()
 
 
-async def test_what_is_not_in_its_chest_it_cannot_take_out(tmp_path):
+@pytest.mark.parametrize("item", ["ITMW_1H_SWORD", "ITPO_HEALTH_01"])
+async def test_what_is_not_in_its_chest_it_cannot_take_out(tmp_path, item):
     fake = FakeGame()
     fake.chests[BRAGO] = [chest()]
-    llm = FakeBackend(script=[take(("ITMW_1H_SWORD", 1)), FakeStep("Нет у меня меча.")])
+    llm = FakeBackend(script=[take((item, 1)), FakeStep("Нет у меня меча.")])
     cm, dialogue, chests = await _desk(fake, llm, MemoryStore(tmp_path / "m.sqlite3"))
     try:
+        await dialogue.link.attach(BRAGO)
         dialogue.say_as_player(BRAGO, "Принеси меч.")
         await _until(lambda: len(llm.calls) == 2 and not dialogue.speaking(BRAGO))
     finally:
         await cm.__aexit__(None, None, None)
 
     result = next(i.output for i in llm.calls[1][1] if getattr(i, "output", None))
-    assert result.startswith("Rejected: There is no ITMW_1H_SWORD in the chest. Contents: Короткий лук")
+    assert result.startswith(f"Rejected: There is no {item} in the chest. Contents: Короткий лук")
+    assert ("already carry" in result and "give_item" in result) == (item == "ITPO_HEALTH_01")
     assert not [m for m in fake.received if m.get("type") == "action" and m["action"] == "use_chest"]
 
 

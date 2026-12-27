@@ -8,15 +8,19 @@ out after the npc's line, and its outcome is written into the conversation as a 
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .brain.situation import GUILD_ROLES
 from .contracts import GOLD
+from .deal_items import trade_request
 from .executor import ATTITUDES, GOALS, Intent, describe_targets
 from .game import GameError, GameLink
+from .gamedata import session_language
 from .llm import Tool, ToolCall
-from .protocol import ActionResult, Snapshot
+from .protocol import ActionResult, InventoryItem, Snapshot
+from .worldpack import active_currency_item
 
 if TYPE_CHECKING:
     from .perception import Sight
@@ -68,8 +72,8 @@ TOOLS = [
         }),
     ),
     Tool(
-        GIVE_ITEM, "Hand the hero an item from your own inventory after speaking. Give valuables only "
-        "when you have a reason.",
+        GIVE_ITEM, "Call in the same reply whenever you hand the hero a free item you carry. "
+        "Words alone transfer nothing. Use propose_deal for sales. Give valuables only for a reason.",
         _object({
             "item": {"type": "string", "description": "Inventory item ID, such as ITPO_HEALTH_01"},
             "count": {"type": "integer", "description": "Quantity, at least one"},
@@ -97,6 +101,45 @@ TOOLS = [
 class Outcome:
     note: str  # for the conversation history, in the npc's perspective
     ok: bool
+
+
+def spoken_gift(heard: str, reply: str, inventory: list[InventoryItem]) -> str | None:
+    """Recover a missing call only when both speakers identify one immediate, free handoff."""
+    if session_language() != "en":
+        return None
+    request, answer = (s.strip().lower().replace("’", "'") for s in (heard, reply))
+    both = f"{request} {answer}"
+    if trade_request(both) or re.search(
+        r"""["“”«»\d]|\b(?:if|unless|until|when|once|later|first|after(?! all\b)|tomorrow|instead|maybe|"""
+        r"no|not|never|cannot|\w+n't|for|gold|coins?|paid|costs?|deal|owe|loan|lend|borrow|"
+        r"return|back|reward|chest|and give|or)\b", both
+    ):
+        return None
+    ask = re.fullmatch(
+        r"(?:(?:okay|ok|hey|so)[, ]+)*(?:(?:could|can|will|would) you )?(?:please )?"
+        r"(?:(?:give|hand|pass|spare) me|can i have) (?:the |some |a |an |your )?"
+        r"([a-z' -]+?)(?: you (?:were telling me|told me) about)?[.!?…]*", request
+    )
+    handoff = re.search(
+        r"(?:^|[.!…]\s+)(?:here you (?:are|go)|(?:here, )?take (?:this|these|my) ([a-z' -]+))[.!…]*$",
+        answer,
+    )
+    if not ask or not handoff:
+        return None
+
+    def words(text: str) -> list[str]:
+        return ["clothes" if w == "clothing" else w for w in re.findall("[a-z]+", text.lower())]
+
+    wanted = words(ask[1])
+    if not wanted or f" {' '.join(wanted)} " not in f" {' '.join(words(handoff[1] or answer))} ":
+        return None
+    matches = [it for it in inventory if words(it.name)[-len(wanted):] == wanted]
+    if len(matches) != 1:
+        return None
+    item = matches[0]
+    if item.equipped or item.mission or item.count != 1 or item.item == active_currency_item():
+        return None
+    return item.item
 
 
 async def execute(link: GameLink, npc: str, call: ToolCall, snapshot: Snapshot | None) -> Outcome:
@@ -217,6 +260,8 @@ def render_situation(
             for it in npc.inventory if not it.equipped
         ]
         lines.append("Your inventory: " + ("; ".join(items) if items else "empty") + ".")
+        if items:
+            lines.append("You carry these now. Use give_item for gifts, propose_deal for sales.")
     if sight is not None:
         lines.append(sight.people)
         if sight.ground:

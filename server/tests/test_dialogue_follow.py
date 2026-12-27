@@ -13,17 +13,22 @@ CAVALORN = "BAU_4300_ADDON_CAVALORN"
 
 
 @pytest.mark.parametrize("npc", [CAVALORN, "BAU_954_MALETH"])
-async def test_english_follow_promise_with_a_warning_starts_movement(monkeypatch, npc):
+@pytest.mark.parametrize(("heard", "reply"), [
+    ("Okay, can you follow me?", "Alright, I'll follow you. But don't go charging into the bandits "
+     "alone — we need to stick together for this."),
+    ("All right, let's go.", "Right behind you, then. Watch your step — the cave's beneath the "
+     "stairs on the road to Xardas's tower, and Brago won't hand over my things kindly."),
+    ("Hey, follow me, let's go!", "Alright, lead the way. I'll watch your back."),
+])
+async def test_english_follow_promise_with_a_warning_starts_movement(monkeypatch, npc, heard, reply):
     monkeypatch.setenv("GAME_LANG", "en")
     fake = FakeGame()
-    reply = ("Alright, I'll follow you. But don't go charging into the bandits alone "
-             "— we need to stick together for this.")
     llm = FakeBackend(reply, delay=0)
     async with connected(fake) as link:
         dialogue = DialogueManager(link, llm, PersonaProvider(None))
         await link.attach(npc)
         conv = dialogue.open(npc, "Scout")
-        await dialogue.say_as_player(npc, "Okay, can you follow me?")
+        await dialogue.say_as_player(npc, heard)
         await _until(lambda: any(m.get("action") == "follow" for m in fake.received))
         assert conv.intent.goal == "follow_hero"
         assert len([m for m in fake.received if m.get("action") == "follow"]) == 1
@@ -36,6 +41,7 @@ async def test_english_follow_promise_with_a_warning_starts_movement(monkeypatch
     "I'll follow you. Stay close if you want me to come.",
     "Sure, I'll follow you. Actually, I'll wait here.",
     'He said, “I will follow you.”',
+    "Right behind you. Watch your step, I won't follow you into the cave.",
 ])
 def test_english_refusal_or_other_arrangement_does_not_make_a_companion(monkeypatch, reply):
     monkeypatch.setenv("GAME_LANG", "en")

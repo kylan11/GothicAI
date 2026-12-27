@@ -255,6 +255,7 @@ class DialogueManager(
         self.on_attack: list[Callable[[str], None]] = []
         # the npc ended the conversation (its goodbye has been said)
         self.on_end: Callable[[str], None] | None = None
+        self.current_partner: Callable[[], str | None] = lambda: None
         # an npc's turn is over and it said something (npc, name, the text said, the turn's kind, the npc it
         # said it to: None for the hero or aloud): whoever stood by heard it (group.py)
         self.on_said: list[Callable[[str, str, str, str, str | None], None]] = []
@@ -1279,6 +1280,7 @@ class DialogueManager(
         history after the current turn. A failure is reported (`on_body_failed`); a success with `then`
         starts a turn with that cue."""
         reply = conv.reply
+        partner = self.current_partner()
 
         async def run() -> None:
             if conv.voice is not None:
@@ -1289,7 +1291,7 @@ class DialogueManager(
             self._note(conv, note)
             if not ok and self.on_body_failed is not None:
                 self.on_body_failed(conv.npc, note)
-            if ok and then is not None:  # a turn as one with the hero: the extensions' tools too (a deal)
+            if ok and then is not None and partner == self.current_partner() and partner in (None, conv.npc):
                 self.event_turn(conv.npc, then, kind=kind, tools=[t.name for t in self._offered(conv.npc)])
 
         task = asyncio.create_task(run())

@@ -553,6 +553,7 @@ class TalkDesk:
         dialogue.take_body = self.hold
         dialogue.free_body = self.free
         dialogue.on_end = self.on_npc_end
+        dialogue.current_partner = lambda: self.partner.npc if self.partner else None
 
     def asr_hints(self, focus: str | None) -> list[str]:
         """Priority names and world words, then nearby names in a stable alphabetical order."""

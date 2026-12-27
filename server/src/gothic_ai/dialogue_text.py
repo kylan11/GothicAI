@@ -157,7 +157,7 @@ _FOLLOW_LEAD = re.compile(
 _ASSENT = r"(?:(?:yes|sure|good|fine|all right|alright|ok(?:ay)?|very well)[,.!]\s+)?"
 _TRAVEL_BLOCK = re.compile(
     r"""["“”«»?]|\b(?:if|unless|until|after|when|once|later|first|tomorrow|instead|maybe|"""
-    r"gold|coins?|pay|paid|price|wait|stay here|changed my mind|can't|won't|cannot)\b"
+    r"gold|coins?|pay|paid|price|wait|stay here|changed my mind|can't|(?:i|we) won't|cannot)\b"
 )
 
 
@@ -166,7 +166,8 @@ def _travel_promise(reply: str) -> str:
     text = reply.strip().lower().replace("’", "'")
     if _TRAVEL_BLOCK.search(text):
         return ""
-    advice = r"(?<=[.!…])\s+(?=(?:but )?(?:don't |do not |stay close\b|keep |watch |be careful\b))"
+    advice = (r"(?<=[.!…])\s+(?=(?:but )?(?:don't |do not |stay close\b|keep |watch |be careful\b|"
+              r"i'll watch your back[.!…]*$))")
     parts = re.split(advice, text, maxsplit=1)
     if len(parts) == 2 and re.search(r"[.!…]\s+\w", parts[1]):
         return ""
@@ -201,15 +202,20 @@ def follow_agreement(heard: str, reply: str, name: str = "") -> bool:
     commit the body either. Unclear pairs stay the conversational model's responsibility.
     """
     names = frozenset(commands.words(name))
-    if not commands.follow_request(heard, names.__contains__):
-        return False
     if session_language() == "en":
+        request = heard.strip().lower().replace("’", "'")
+        if not commands.follow_request(heard, names.__contains__) and not re.fullmatch(
+            _ASSENT + r"(?:hey,? )?(?:follow me,? )?(?:let's|let us) go[.!…]*", request
+        ):
+            return False
         return bool(re.fullmatch(
-            _ASSENT + r"(?:lead the way|"
+            _ASSENT + r"(?:lead the way|(?:i'm )?right behind you(?:, then)?|"
             r"i(?:'ll| will) (?:follow you|come with you)|"
             r"i(?:'m| am) (?:coming|with you))[.!…]*",
             _travel_promise(reply),
         ))
+    if not commands.follow_request(heard, names.__contains__):
+        return False
     answer = reply.lower().replace("ё", "е").strip(" —–-")
     if (
         _FOLLOW_DELAY.search(answer)

@@ -56,7 +56,7 @@ SHOWN_ITEMS = 15  # things of a chest in the situation
 # 2026-10-14 Lobart, back with the clothes he had agreed to sell, gave them away (give_item): the deal it is
 BACK = (
     "[You are back from the chest. Continue the conversation with the hero. If you fetched something for "
-    "a deal, use propose_deal now.]"
+    "a deal, use propose_deal now. If you give a free gift, call give_item in this reply.]"
 )
 
 Items = dict[str, tuple[int, str]]  # item -> (count, name)
@@ -304,18 +304,22 @@ class ChestDesk:
         if not found:
             return ToolOutcome("Rejected: you have no chest.", "rejected")
         want = str(call.arguments.get("chest") or "").strip().upper()
+        if want in {"NONE", "NULL"}:  # local models sometimes quote the optional chest ID's null
+            want = ""
         chest = next((c for c in found if c.id == want), None) if want else found[0]
         if chest is None:
             return ToolOutcome(
                 f"Rejected: {want} is not your chest. Your chests: {', '.join(c.id for c in found)}.",
                 "rejected",
             )
+        inventory = carried(snap)
         take, why = self._moves(
-            call.arguments.get("take"), self.known(npc).get(chest.id, Known(chest.id)).items, "in the chest"
+            call.arguments.get("take"), self.known(npc).get(chest.id, Known(chest.id)).items, "in the chest",
+            inventory=inventory,
         )
         if take is None:
             return ToolOutcome(f"Rejected: {why}", "rejected")
-        put, why = self._moves(call.arguments.get("put"), carried(snap), "in your inventory")
+        put, why = self._moves(call.arguments.get("put"), inventory, "in your inventory")
         if put is None:
             return ToolOutcome(f"Rejected: {why}", "rejected")
         if not take and not put:
@@ -332,7 +336,9 @@ class ChestDesk:
         )
         return ToolOutcome("Accepted: you will go to the chest after speaking.", "accepted")
 
-    def _moves(self, raw: Any, have: Items, where: str) -> tuple[list[dict[str, Any]] | None, str]:
+    def _moves(
+        self, raw: Any, have: Items, where: str, *, inventory: Items | None = None
+    ) -> tuple[list[dict[str, Any]] | None, str]:
         """The things to move, each in `have` as many as asked; or why not."""
         out: dict[str, int] = {}
         for m in raw or []:
@@ -343,7 +349,11 @@ class ChestDesk:
         for item, count in out.items():
             n, name = have.get(item, (0, item))
             if n == 0:
-                return None, f"There is no {item} {where}. Contents: {self._listed(have) or 'empty'}."
+                why = f"There is no {item} {where}. Contents: {self._listed(have) or 'empty'}."
+                if inventory and item in inventory:
+                    why += (f" You already carry {item} ×{inventory[item][0]}. "
+                            "Use give_item for a gift or propose_deal for a sale.")
+                return None, why
             if n < count:
                 return None, f"There are only {n} × {self._label(item, name)} ({item}) {where}."
         return [{"item": i, "count": c} for i, c in out.items()], ""
@@ -365,10 +375,14 @@ class ChestDesk:
         try:
             if not await dialogue.borrow_body(conv, CHEST):
                 return "You could not go to the chest because you were busy.", False
+            returned = True
             try:
                 res = await self.link.act(npc, "use_chest", chest=chest, take=take, put=put, timeout=CHEST_S)
-                if res.status == "done" and back:
-                    await self._back(npc)
+                if res.status == "done" and back and dialogue.current_partner() in (None, npc):
+                    try:
+                        returned = await self._back(npc)
+                    except (GameError, TimeoutError):
+                        returned = False  # the chest transfer has already happened
             except (GameError, TimeoutError) as err:
                 return f"You could not reach the chest: {err or type(err).__name__}", False
             finally:
@@ -376,11 +390,14 @@ class ChestDesk:
             if res.status != "done":
                 log.info("%s at its chest %s: %s %s", npc, chest, res.status, res.detail)
                 return f"You could not open the chest ({res.detail or res.status})", False
-            return await self.looked(npc, chest, res.detail), True
+            note = await self.looked(npc, chest, res.detail)
+            if not returned:
+                return f"{note} You could not get back to the hero.", False
+            return note, True
         finally:
             self._going.discard(npc)
 
-    async def _back(self, npc: str) -> None:
+    async def _back(self, npc: str) -> bool:
         """Back to the hero: by the waynet to the point nearest him (out of a house there is no straight
         way: 2026-10-14 Lobart stood by his bed a minute), then up to him."""
         snap = await self.link.snapshot(npc, fresh=True)
@@ -390,6 +407,7 @@ class ChestDesk:
             log.info("%s back from its chest by the waynet: %s %s", npc, way.status, way.detail or "")
         came = await self.link.act(npc, "go_to_npc", npc="PLAYER", radius=BACK_CM, timeout=CHEST_S)
         log.info("%s back from its chest to the hero: %s", npc, came.status)
+        return came.status == "done"
 
     async def looked(self, npc: str, chest: str, detail: str | None) -> str:
         """The npc has opened its chest: it sees what is there now. What it took and put, and what is gone

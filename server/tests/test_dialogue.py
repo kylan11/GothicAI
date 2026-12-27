@@ -18,7 +18,7 @@ from gothic_ai.llm import Done, LLMError, LLMEvent, Message, TextDelta, Tool, To
 from gothic_ai.llm.fake import FakeBackend, FakeStep
 from gothic_ai.lore import Lore
 from gothic_ai.persona import MOOD_DELIVERY, PersonaProvider
-from gothic_ai.protocol import Hello, LineStarted, NpcDied, NpcRoster, Snapshot, SvmLine
+from gothic_ai.protocol import Hello, InventoryItem, LineStarted, NpcDied, NpcRoster, Snapshot, SvmLine
 from gothic_ai.scenarios import basics as scenarios
 from gothic_ai.talk import TalkDesk
 from gothic_ai.trace import TraceWriter
@@ -981,6 +981,53 @@ async def test_tool_call_runs_in_the_game_and_its_outcome_becomes_a_note():
     history = dialogue.conversations[XARDAS].history
     assert [m.role for m in history] == ["user", "assistant", "developer"]
     assert history[-1].content == "[Ты отдал герою: Эликсир лечения ×2]"
+
+
+@pytest.mark.parametrize(("npc", "symbol", "name", "heard", "reply"), [
+    ("BAU_4300_ADDON_CAVALORN", "ITAR_BAU_L", "Farmer's Clothing 1",
+     "Okay, so please give me the clothes you were telling me about.",
+     "Ha, so they were here after all. My old farmer's clothes — they smell of smoke and onions, "
+     "but better those than nothing. Here you are."),
+    (HILDA, "ITFO_BREAD", "Bread", "Can I have some bread?", "Here, take this bread."),
+])
+async def test_unambiguous_spoken_gift_uses_the_normal_transfer(monkeypatch, npc, symbol, name, heard, reply):
+    monkeypatch.setenv("GAME_LANG", "en")
+    fake = FakeGame()
+    async with connected(fake) as link:
+        dialogue = DialogueManager(link, FakeBackend(reply, delay=0), PersonaProvider(None))
+        await link.attach(npc)
+        conv = dialogue.open(npc, "Friend")
+        link.snapshots[npc].npc.inventory.append(InventoryItem(item=symbol, name=name, count=1))
+        await dialogue.say_as_player(npc, heard)
+        await _until(lambda: not conv.actions)
+        assert [m["args"] for m in fake.received if m.get("action") == "give_item"] == [
+            {"item": symbol, "count": 1}
+        ]
+        assert name in conv.history[-1].content and conv.history[-1].role == "developer"
+
+
+@pytest.mark.parametrize(("heard", "reply", "flags"), [
+    ("Where can I get bread?", "Here, take this bread.", {}),
+    ("Give me the bread.", "I have bread. Here you are in town.", {}),
+    ("Give me the bread.", "Here, take this sword.", {}),
+    ("Give me the bread.", "I'm keeping the bread. Here, take this sword.", {}),
+    ("Give me the bread.", "If you help me, take this bread.", {}),
+    ("Give me the bread.", "The bread is ten gold. Here you are.", {}),
+    ("Give me the bread.", "Here's the bread you can borrow. Here you are.", {}),
+    ("Give me the bread.", "No bread for you. Here you are.", {}),
+    ("Give me the bread.", "He said, “Here, take this bread.”", {}),
+    ("Give me the bread.", "Here, take this bread.", {"mission": True}),
+    ("Give me the bread.", "Here, take this bread.", {"equipped": True}),
+    ("Give me the bread.", "Here, take this bread.", {"count": 3}),
+    ("Give me the bread.", "Here, take this bread.", {"item": "ITMI_GOLD"}),
+])
+def test_spoken_gift_requires_clear_consent_and_one_eligible_item(monkeypatch, heard, reply, flags):
+    from gothic_ai.npc_tools import spoken_gift
+
+    monkeypatch.setenv("GAME_LANG", "en")
+    item = InventoryItem(item="ITFO_BREAD", name="Bread", count=1)
+    assert not spoken_gift(heard, reply, [item.model_copy(update=flags)])
+    assert not spoken_gift(heard, reply, [item, InventoryItem(item="ITFO_OTHER", name="Old Bread", count=1)])
 
 
 async def test_end_conversation_waits_for_the_goodbye_to_be_spoken():

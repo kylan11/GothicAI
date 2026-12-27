@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from . import executor, npc_tools
 from .deal_items import APPRAISE_TOOL, parse_items, trade_request
-from .deal_models import PROPOSE_DEAL
+from .deal_models import PROPOSE_DEAL, WITHDRAW_DEAL
 from .dialogue_constants import (
     FIGHTS_HERO,
     PARALLEL_ACT_HINT,
@@ -217,7 +217,7 @@ class DialogueTurnsMixin:
                         situation_text += str(self._prompt("sound_said", SOUND_SAID)).format(sound)
                     request = [*conv.history, Message("developer", situation_text + context), trigger]
                 status = await self._steps(conv, state, request, trace)
-            can_recover_travel = (
+            can_recover = (
                 kind == "player" and status == "completed" and not quick and state.to is None
                 and not state.end_requested and not state.follow_set and not state.action_attempted
                 and conv.intent.goal not in (executor.INCIDENT_GOALS - executor.COMPANION_GOALS)
@@ -225,7 +225,19 @@ class DialogueTurnsMixin:
                 and not self.in_fight(conv.npc) and not self.fights_hero(conv.npc)
             )
             if (
-                can_recover_travel
+                can_recover
+                and not conv.trade_goods
+                and not any(t.name == WITHDRAW_DEAL for t in state.tools)
+                and any(t.name == npc_tools.GIVE_ITEM for t in state.tools)
+                and (snap := self.link.snapshots.get(conv.npc)) is not None
+                and (gift := npc_tools.spoken_gift(trigger.content, state.text, snap.npc.inventory))
+            ):
+                call = ToolCall(npc_tools.GIVE_ITEM, {"item": gift, "count": 1})
+                result = await self._tool(conv, call, state)
+                trace.event("spoken_gift", outcome=result.status)
+                can_recover = False
+            elif (
+                can_recover
                 and (destination := guide_agreement(trigger.content, state.text))
                 and any(t.name == PROPOSE_DEAL and "lead" in t.parameters["properties"] for t in state.tools)
             ):
@@ -282,7 +294,7 @@ class DialogueTurnsMixin:
         self._commit(conv, trigger, kind, state)
         if state.transfers:
             self._after_speech(conv, lambda: self._transfer_items(conv, state.transfers))
-        if can_recover_travel and any(t.name == npc_tools.SET_INTENT for t in state.tools):
+        if can_recover and any(t.name == npc_tools.SET_INTENT for t in state.tools):
             self._repair_follow_agreement(conv, trigger.content, state.text)
         trace.close(status)
         total = time.monotonic() - state.started
