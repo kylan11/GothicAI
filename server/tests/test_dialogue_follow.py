@@ -12,6 +12,36 @@ from tests.test_dialogue import _until
 CAVALORN = "BAU_4300_ADDON_CAVALORN"
 
 
+@pytest.mark.parametrize("npc", [CAVALORN, "BAU_954_MALETH"])
+async def test_english_follow_promise_with_a_warning_starts_movement(monkeypatch, npc):
+    monkeypatch.setenv("GAME_LANG", "en")
+    fake = FakeGame()
+    reply = ("Alright, I'll follow you. But don't go charging into the bandits alone "
+             "— we need to stick together for this.")
+    llm = FakeBackend(reply, delay=0)
+    async with connected(fake) as link:
+        dialogue = DialogueManager(link, llm, PersonaProvider(None))
+        await link.attach(npc)
+        conv = dialogue.open(npc, "Scout")
+        await dialogue.say_as_player(npc, "Okay, can you follow me?")
+        await _until(lambda: any(m.get("action") == "follow" for m in fake.received))
+        assert conv.intent.goal == "follow_hero"
+        assert len([m for m in fake.received if m.get("action") == "follow"]) == 1
+
+
+@pytest.mark.parametrize("reply", [
+    "I’ll follow you. But don't forget to pay me first.",
+    "Count me out! I'm not walking into a bandit camp.",
+    "I'll lead the way to the cave.",
+    "I'll follow you. Stay close if you want me to come.",
+    "Sure, I'll follow you. Actually, I'll wait here.",
+    'He said, “I will follow you.”',
+])
+def test_english_refusal_or_other_arrangement_does_not_make_a_companion(monkeypatch, reply):
+    monkeypatch.setenv("GAME_LANG", "en")
+    assert not follow_agreement("Okay, can you follow me?", reply)
+
+
 @pytest.mark.parametrize(
     ("heard", "reply"),
     [

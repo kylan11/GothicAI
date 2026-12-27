@@ -4,6 +4,10 @@ Status: Deals, perceptions, cards, general conversation, guide, meetings, errand
 
 ## How it works now
 
+If an NPC agrees to travel in English and omits the action, [the dialogue server](../server/src/gothic_ai/dialogue_turns.py) checks for a direct request and an unconditional reply. Asking the NPC to follow uses the companion system. A guide must name a destination that matches just one place the NPC already knows. The usual offer window opens for confirmation, even for a free trip. Paid or conditional promises still require a model action.
+
+The original dialogue menu controls the speaker until the player exits. [TalkDesk](../server/src/gothic_ai/talk.py) waits up to a minute for the NPC to return to their routine. Changing worlds, losing the speaker or entering combat cancels the pending movement.
+
 Public `world_facts` in [lore.json](../server/src/gothic_ai/gamedata/lore.json) can include `keywords` matched as whole words in the player's question. [Lore](../server/src/gothic_ai/lore.py) checks the speaker's current knowledge before supplying those facts to the first reply. The hints stay out of subsequent prompt prefills. A person's usual post is a fallback for `where` after sightings. Stock imports take current shared facts from the server before mod overlays. Custom packs own their facts.
 
 [MoodTags](../server/src/gothic_ai/dialogue_text.py) removes square-bracketed asides before subtitles, speech and history. Only short recognized tags drive animation. An unfinished aside is dropped at the end of the stream.
@@ -52,6 +56,8 @@ content-convert npc-snapshot "$WORK/base" "$WORK/snapshot"
 Copy `$WORK/snapshot/items.json` to the reference path on the machine running the AI server. The snapshot carries the English program fingerprint and covers 896 of 897 vanilla item constructors. The broken Eye of Innos uses game state and retains its in-game name. Keep the generated files outside git. Russian and Polish sessions use the same reference. The usual session language continues to govern NPC speech and subtitles.
 
 ## Plan and log
+
+2026-12-27. Connected spoken travel agreements to guide offers and companion movement. The [guide tests](../server/tests/test_guide.py) cover missing and ambiguous destinations and player confirmation. The [dialogue tests](../server/tests/test_talk.py) cover movement after menu exit and cancellation.
 
 2026-12-27. Added shared knowledge of the disbanded camps, Hagen's command post and Matteo's trade from `DIA_ADDON_CAVALORN_FEINDE`, `DIA_LOTHAR_HAGEN` and `DIA_BRIAN_OTHERMASTERS`. Covered direct questions, fresh sightings, prefills and streamed asides in the dialogue and whereabouts tests.
 

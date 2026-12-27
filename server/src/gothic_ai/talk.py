@@ -528,6 +528,7 @@ class TalkDesk:
         self.people: dict[str, RosterEntry] = {}  # the roster: people around the hero
         self.game_time: tuple[int, int] | None = None
         self.partner: Talk | None = None
+        self._roster_changed = asyncio.Event()
         self.last: tuple[Addressee | None, str] | None = None  # the latest phrase and whom it went to
         self.attached: set[str] = set()  # by anyone
         self.held: dict[str, set[str]] = {}  # npc's we attached, and what for
@@ -585,6 +586,9 @@ class TalkDesk:
     # --- events ---------------------------------------------------------------------------
 
     def on_message(self, msg: GameMessage) -> None:
+        if isinstance(msg, (NpcRoster, Loading)):
+            self._roster_changed.set()
+            self._roster_changed.clear()
         match msg:
             case NpcRoster():
                 if msg.hour is not None and msg.minute is not None:
@@ -954,9 +958,32 @@ class TalkDesk:
 
     # --- the body ---------------------------------------------------------------------------
 
+    async def _after_dialog(self, npc: str) -> bool:
+        """The native menu owns the speaker until the player exits it."""
+        partner = self.partner
+        conv = self.dialogue.conversations.get(npc)
+        if partner is None or partner.npc != npc or conv is None:
+            return False
+        intent = conv.intent
+        try:
+            async with asyncio.timeout(60):
+                while True:
+                    await self._roster_changed.wait()
+                    entry = self.people.get(npc)
+                    if self.partner is not partner or conv.intent is not intent or entry is None:
+                        return False
+                    if entry.activity != "dialog":
+                        return entry.activity == "routine" and not fights(entry)
+        except TimeoutError:
+            return False
+
     async def hold(self, npc: str, why: str) -> bool:
         """Hold a free npc's body for `why` (attach it). An npc someone else holds is lent as it is."""
         npc = npc.upper()
+        entry = self.people.get(npc)
+        if why in ("lead", "follow") and entry and entry.activity == "dialog":
+            if not await self._after_dialog(npc):
+                return False
         if self.link.body_owned(npc):
             return False
         if npc in self.held:

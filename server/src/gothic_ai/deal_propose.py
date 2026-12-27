@@ -174,6 +174,16 @@ class DealProposeMixin:
             return ToolOutcome("Offer withdrawn.", "accepted")
         return None
 
+    async def offer_guide(self, conv: Conversation, destination: str) -> ToolOutcome | None:
+        if self.guide is None or conv.npc in self.open or not self._active_sync():
+            return None
+        place = self.guide.promised_place(conv.npc, destination)
+        if place is None:
+            return None
+        return await self.propose(
+            conv.npc, conv.persona.name, {"lead": place}, self.link.snapshots.get(conv.npc)
+        )
+
     async def propose(
         self,
         npc: str,

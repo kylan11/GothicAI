@@ -22,7 +22,14 @@ from .dialogue_constants import (
     STEP_RETRIES,
 )
 from .dialogue_state import Conversation, StaleTurn, TurnState
-from .dialogue_text import SentenceSplitter, SpeechPiece, clean_tool_text, game_time, to_game_text
+from .dialogue_text import (
+    SentenceSplitter,
+    SpeechPiece,
+    clean_tool_text,
+    game_time,
+    guide_agreement,
+    to_game_text,
+)
 from .embeddings import EmbedError
 from .game import GameError
 from .llm import Item, LLMError, Message, Tool, ToolCall, ToolChoice, ToolResult
@@ -210,6 +217,25 @@ class DialogueTurnsMixin:
                         situation_text += str(self._prompt("sound_said", SOUND_SAID)).format(sound)
                     request = [*conv.history, Message("developer", situation_text + context), trigger]
                 status = await self._steps(conv, state, request, trace)
+            can_recover_travel = (
+                kind == "player" and status == "completed" and not quick and state.to is None
+                and not state.end_requested and not state.follow_set and not state.action_attempted
+                and conv.intent.goal not in (executor.INCIDENT_GOALS - executor.COMPANION_GOALS)
+                and conv.intent.attitude != "hostile" and not self.body_busy(conv.npc)
+                and not self.in_fight(conv.npc) and not self.fights_hero(conv.npc)
+            )
+            if (
+                can_recover_travel
+                and (destination := guide_agreement(trigger.content, state.text))
+                and any(t.name == PROPOSE_DEAL and "lead" in t.parameters["properties"] for t in state.tools)
+            ):
+                for ext in self.extensions:
+                    if offer := getattr(ext, "offer_guide", None):
+                        result = await offer(conv, destination)
+                        outcome = result.status if result else "unresolved"
+                        trace.event("spoken_guide", outcome=outcome)
+                        log.info("%s: spoken guide offer %s", conv.npc, outcome)
+                        break
             if state.text:
                 await self.link.send(
                     ChatTextCmd(npc=conv.npc, reply=state.reply, text=to_game_text(state.text), final=True)
@@ -254,7 +280,7 @@ class DialogueTurnsMixin:
                 full.cancel()  # done by now, unless the turn ended before the line
 
         self._commit(conv, trigger, kind, state)
-        if kind == "player" and state.to is None and not state.end_requested and not state.follow_set:
+        if can_recover_travel and any(t.name == npc_tools.SET_INTENT for t in state.tools):
             self._repair_follow_agreement(conv, trigger.content, state.text)
         trace.close(status)
         total = time.monotonic() - state.started
@@ -360,6 +386,7 @@ class DialogueTurnsMixin:
             calls = [i for i in done.items if isinstance(i, ToolCall) and choice != "none"]
             blocked = choice == "none" and any(isinstance(i, ToolCall) for i in done.items)
             if speak and (blocked or ("<" in done.text and done.text.strip() != clean_tool_text(done.text))):
+                state.action_attempted = True
                 trace.event("tool_markup_filtered", step=step)
                 log.warning("%s: discarded tool markup on step %d", conv.npc, step + 1)
                 if not state.text.strip() and not calls and conv.trigger and conv.trigger.role == "user":
@@ -381,6 +408,8 @@ class DialogueTurnsMixin:
                 if before != after:
                     trace.event("tools_changed", step=step, before=before, after=after)
             for call, outcome in zip(calls, outcomes, strict=True):
+                if outcome.status != "read":
+                    state.action_attempted = True
                 st.calls.append(
                     CallTrace(call.name, call.arguments, call.call_id, outcome.output, outcome.status)
                 )

@@ -18,12 +18,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from .chronicle import Chronicle
+from .commands import words
 from .deal_text import term
 from .game import GameError, GameLink
 from .journal import Journal
@@ -160,14 +162,11 @@ class Guide:
         if lead is None:
             if self.book is None or npc not in self._may or self._may[npc] is not None:
                 return None
-            if self.meet_too:
-                return (
-                    "You can offer to guide the hero (lead) or arrange a meeting (meet) as part of a deal, "
-                    "for free or for payment. Use where to find the place and the route."
-                )
+            meet = " or arrange a meeting (meet)" if self.meet_too else ""
             return (
-                "You can offer to guide the hero (lead) as part of a deal, for free or for payment. "
-                "Use where to find the place and the route."
+                f"You can offer to guide the hero (lead){meet} for free or for payment. "
+                "If you agree to lead, use where to find the place ID and call propose_deal with lead now. "
+                "If you agree to follow the hero instead, call set_intent with goal follow_hero."
             )
         special = self.special_guides.get(f"{npc}:{lead.way.place.id}")
         if special is not None:
@@ -193,6 +192,23 @@ class Guide:
         return None
 
     # --- where to ----------------------------------------------------------------------------------
+
+    def promised_place(self, npc: str, destination: str) -> str | None:
+        """A missing guide call needs one known destination, never a guess at the nearest place."""
+        if self.book is None or self.whereabouts is None or self.whereabouts.lore is None:
+            return None
+        wanted = words(destination)
+        if not wanted:
+            return None
+        matches = set()
+        for fact in self.whereabouts.lore.known(npc):
+            if not fact.place or not (place := self.book.get(fact.place)):
+                continue
+            # A landmark in the description can be a different destination.
+            name = re.split(r" (?:below|near|by|above|behind|to|at|of|in|on) ", place.en, maxsplit=1)[0]
+            if wanted in (words(place.en), words(place.kind_en), words(name)[-len(wanted):]):
+                matches.add(place.id)
+        return next(iter(matches)) if len(matches) == 1 else None
 
     async def way(
         self, npc: str, what: str, snap: Snapshot | None, *, meet: bool = False

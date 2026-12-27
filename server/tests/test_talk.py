@@ -276,6 +276,33 @@ async def test_native_menu_targets_the_speaker_and_runs_only_a_unique_choice(tex
         await cm.__aexit__(None, None, None)
 
 
+@pytest.mark.parametrize("activity", ["routine", "fight", "down", "body", "gone", "loading"])
+async def test_follow_waits_for_the_original_dialogue_to_end(monkeypatch, activity):
+    monkeypatch.setenv("GAME_LANG", "en")
+    fake = FakeGame()
+    llm = FakeBackend("All right, I'll follow you.", delay=0)
+    cm, _, dialogue, talk = await _desk(fake, llm)
+    try:
+        await fake.roster(person(LOBART, "Lobart", 2, activity="dialog"))
+        menu = {"id": 9, "name": "Lobart", "choices": ["End"]}
+        await fake.send(type="player_text", text="Can you follow me?", focus=LOBART, dialog=menu)
+        await _until(lambda: LOBART in dialogue.conversations and dialogue.body_busy(LOBART))
+        conv = dialogue.conversations[LOBART]
+        assert not fake.attached
+        if activity == "gone":
+            await fake.roster()
+        elif activity == "loading":
+            await fake.send(type="loading")
+        else:
+            await fake.roster(person(LOBART, "Lobart", 2, activity=activity))
+        await _until(lambda: not conv.actions)
+        follows = [m for m in fake.received if m.get("action") == "follow"]
+        assert len(follows) == (1 if activity == "routine" else 0)
+        assert (LOBART in fake.attached) == (activity == "routine")
+    finally:
+        await cm.__aexit__(None, None, None)
+
+
 @pytest.mark.parametrize("answer", ["2", "0", "7", "2 or 1", ""])
 async def test_local_paraphrase_selects_only_a_valid_visible_title(answer):
     fake = FakeGame()

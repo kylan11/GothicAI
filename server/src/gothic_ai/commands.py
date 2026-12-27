@@ -100,7 +100,8 @@ FORMS: dict[str, tuple[str, ...]] = {
 KINDS = tuple(FORMS)
 
 _ENGLISH = {
-    "follow": ("follow me", "come with me", "will you follow me", "can you come with me"),
+    "follow": ("follow me", "come with me", "will you follow me", "can you follow me",
+               "could you follow me", "can you come with me", "will you come with me"),
     "come": ("come here", "come to me"),
     "halt": ("stop", "halt"),
     "wait": ("wait", "wait here", "stay here", "hold position"),
@@ -121,6 +122,10 @@ def _english_order(text: str, is_name: Callable[[str], bool]) -> Order | None:
         rest.pop(0)
     phrase = " ".join(rest)
     kind = _ENGLISH_ORDERS.get(phrase)
+    if kind is None and phrase.startswith(("okay ", "ok ", "alright ", "all right ")):
+        request = re.sub(r"^(?:okay|ok|alright|all right) (?:please )?", "", phrase)
+        if request in _ENGLISH["follow"]:
+            return Order("follow", request, text)
     if not kind or (kind != "follow" and "?" in text):
         return None
     return Order(kind, phrase, text)

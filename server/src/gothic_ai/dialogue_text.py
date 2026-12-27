@@ -154,6 +154,45 @@ _FOLLOW_LEAD = re.compile(
 )
 
 
+_ASSENT = r"(?:(?:yes|sure|good|fine|all right|alright|ok(?:ay)?|very well)[,.!]\s+)?"
+_TRAVEL_BLOCK = re.compile(
+    r"""["“”«»?]|\b(?:if|unless|until|after|when|once|later|first|tomorrow|instead|maybe|"""
+    r"gold|coins?|pay|paid|price|wait|stay here|changed my mind|can't|won't|cannot)\b"
+)
+
+
+def _travel_promise(reply: str) -> str:
+    """Keep the commitment separate from a trailing warning like 'But don't rush ahead.'"""
+    text = reply.strip().lower().replace("’", "'")
+    if _TRAVEL_BLOCK.search(text):
+        return ""
+    advice = r"(?<=[.!…])\s+(?=(?:but )?(?:don't |do not |stay close\b|keep |watch |be careful\b))"
+    parts = re.split(advice, text, maxsplit=1)
+    if len(parts) == 2 and re.search(r"[.!…]\s+\w", parts[1]):
+        return ""
+    return parts[0]
+
+
+def guide_agreement(heard: str, reply: str) -> str:
+    """Return a promised destination only for a direct invitation and a clear offer to lead."""
+    if session_language() != "en":
+        return ""
+    request = heard.strip().lower().replace("’", "'")
+    invitation = re.fullmatch(
+        _ASSENT + r"(?:(?:let's|let us) go|lead the way|(?:please )?(?:(?:can|will|could) you )?"
+        r"(?:lead|guide|take) (?:me|us))(?: to (?:the )?([\w '’-]+))?[.!?…]*", request
+    )
+    if not invitation:
+        return ""
+    match = re.fullmatch(
+        _ASSENT + r"(?:i(?:'ll| will) (?:lead the way|(?:guide|lead|take) you)|follow me)"
+        r" to (?:the )?([\w '’-]+)[.!…]*", _travel_promise(reply)
+    )
+    if not match or (invitation[1] and commands.words(invitation[1]) != commands.words(match[1])):
+        return ""
+    return match[1]
+
+
 def follow_agreement(heard: str, reply: str, name: str = "") -> bool:
     """An invitation and an unconditional agreement to go, in these two lines specifically.
 
@@ -166,10 +205,10 @@ def follow_agreement(heard: str, reply: str, name: str = "") -> bool:
         return False
     if session_language() == "en":
         return bool(re.fullmatch(
-            r"(?:(?:yes|sure|all right|okay)[,.!]\s+)?(?:lead the way|"
+            _ASSENT + r"(?:lead the way|"
             r"i(?:'ll| will) (?:follow you|come with you)|"
             r"i(?:'m| am) (?:coming|with you))[.!…]*",
-            reply.strip().lower().replace("’", "'"),
+            _travel_promise(reply),
         ))
     answer = reply.lower().replace("ё", "е").strip(" —–-")
     if (

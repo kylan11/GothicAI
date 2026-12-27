@@ -5,20 +5,25 @@ from typing import Any
 import pytest
 
 import gothic_ai.guide
+from gothic_ai.dialogue_text import guide_agreement
 from gothic_ai.guide import LEAD, Guide, Lead, Way
 from gothic_ai.journal import Journal
 from gothic_ai.llm import ToolCall
 from gothic_ai.llm.fake import FakeBackend, FakeStep
+from gothic_ai.lore import Lore
 from gothic_ai.memory import MemoryStore
 from gothic_ai.places import PlaceBook
 from gothic_ai.protocol import ActionResult, RoutineEntry, RoutineInfo
 from gothic_ai.storyguard import StoryGuard
-from tests.fake_game import FakeGame
+from gothic_ai.talk import TalkDesk
+from gothic_ai.whereabouts import Whereabouts
+from tests.fake_game import WAYPOINTS, FakeGame
 from tests.test_deals import GOLD, _setup, _shown
 from tests.test_dialogue import XARDAS, _until
 
 MALETH, GUARD = "BAU_954_MALETH", "MIL_315_GUARD"
 BRAGO = "BDT_1014_BANDIT_L"
+CAVALORN = "BAU_4300_ADDON_CAVALORN"
 
 
 def _place(id: str, ru: str, where: str, center: list[int], kind: str, **more: Any) -> dict[str, Any]:
@@ -322,6 +327,91 @@ async def test_something_else_takes_its_body_the_way_is_over():
     link.walk.set_result("cancelled")  # a fight, an order, the console
     await _until(lambda: MALETH not in guide.leads)
     assert [f["how"] for f in facts] == ["taken"] and len(dialogue.cues) == 1
+
+
+@pytest.mark.parametrize(("heard", "reply"), [
+    ("Where is the cave?", "I'll lead the way to the cave."),
+    ("Let's go.", "I could lead you to the cave."),
+    ("Let's go.", "I'll lead you to the cave if you pay me."),
+    ("Let's go.", "I’ll lead you to the cave. Keep your gold ready."),
+    ("Let's go.", "You lead the way."),
+    ("Can you take me to the mill?", "I'll take you to the mill tomorrow."),
+    ("He said let's go.", "I'll take you to the mill."),
+    ("Take me to the mill.", "I'll lead you to the cave."),
+    ("Let's go.", "I'll lead you to the cave. Stay close. I need a favor before we leave."),
+])
+def test_no_guide_offer_for_directions_or_conditional_promises(monkeypatch, heard, reply):
+    monkeypatch.setenv("GAME_LANG", "en")
+    assert not guide_agreement(heard, reply)
+
+
+def test_guide_does_not_guess_between_caves_or_follow_a_landmark():
+    guide, link, *_ = _guide()
+    guide.book = PlaceBook.load()
+    facts = [SimpleNamespace(place="XARDAS_BANDITS")]
+    guide.whereabouts = Whereabouts(link, guide.book, lore=SimpleNamespace(known=lambda _: facts))
+    assert guide.promised_place(CAVALORN, "tower") is None
+    assert guide.promised_place(CAVALORN, "bandits' cave") == "XARDAS_BANDITS"
+    other = next(p for p in guide.book.places if p.kind == "cave" and p.id != "XARDAS_BANDITS")
+    facts.append(SimpleNamespace(place=other.id))
+    assert guide.promised_place(CAVALORN, "cave") is None
+
+
+@pytest.mark.parametrize(("npc", "place", "heard", "reply"), [
+    (CAVALORN, "XARDAS_BANDITS", "Okay, let's go.",
+     "Good. I'll lead the way to the cave. Stay close and keep your eyes open "
+     "— they like to fight in numbers."),
+    (MALETH, "FARM1_MILL", "Could you guide me to the mill?", "Sure, I’ll take you to the mill."),
+])
+async def test_spoken_guide_needs_a_known_place_and_acceptance(monkeypatch, npc, place, heard, reply):
+    monkeypatch.setenv("GAME_LANG", "en")
+    fake = FakeGame(branch="A")
+    llm = FakeBackend(reply, delay=0)
+    llm.name = "local"
+    link_cm, dialogue, chronicle, deals = await _setup(fake, llm, MemoryStore(":memory:"))
+    try:
+        talk = TalkDesk(dialogue.link, dialogue, None)
+        talk._open(npc, "Scout", talk.clock())
+        await dialogue.link.snapshot(npc)
+        speaker = {"id": npc, "name": "Scout", "distance": 200}
+        if npc == MALETH:
+            await fake.roster({**speaker, "activity": "dialog"})
+            await _until(lambda: npc in talk.people)
+        book = PlaceBook.load() if npc == CAVALORN else BOOK
+        revealed = []
+        if npc == CAVALORN:
+            knowledge = SimpleNamespace(views={npc: SimpleNamespace(told=revealed, open=[])})
+            lore = Lore.load(book, knowledge)
+            fact = SimpleNamespace(node=SimpleNamespace(id="DIA_ADDON_CAVALORN_HELFEN"))
+        else:
+            lore = SimpleNamespace(known=lambda _: revealed)
+            fact = SimpleNamespace(place=place)
+        where = Whereabouts(dialogue.link, book, lore=lore)
+        guide = Guide(dialogue.link, dialogue, talk, book, StoryGuard(None), chronicle, whereabouts=where)
+        deals.guide = guide
+        dialogue.extensions.append(guide)
+        await dialogue.say_as_player(npc, heard)
+        assert not _shown(fake)
+        revealed.append(fact)
+        await dialogue.say_as_player(npc, heard)
+        await _until(lambda: len(_shown(fake)) == 1)
+        deal = deals.open[npc]
+        assert deal.lead.place.id == place and not deal.hero_gives and not deal.npc_gives
+        assert not guide.leads and not any(m.get("action") == "go_to_waypoint" for m in fake.received)
+        assert len(llm.calls) == 2
+        waypoint = deal.lead.points[0]
+        monkeypatch.setitem(WAYPOINTS, waypoint, 6000)
+        await fake.send(type="deal_accept", deal=deal.id, version=deal.version)
+        if npc == MALETH:
+            await _until(lambda: npc in guide.leads and len(llm.calls) >= 3)
+            assert npc not in fake.attached
+            await fake.roster(speaker)
+        await _until(lambda: bool(chronicle.facts("led")) and npc not in guide.leads)
+        walks = [m for m in fake.received if m.get("action") == "go_to_waypoint"]
+        assert [(m["npc"], m["args"]["waypoint"]) for m in walks] == [(npc, waypoint)]
+        assert chronicle.facts("led")[0]["how"] == "arrived"
+    finally:
+        await link_cm.__aexit__(None, None, None)
 
 
 async def test_the_way_is_a_term_of_a_deal_and_it_sets_off_once_he_says_yes():

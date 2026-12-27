@@ -247,6 +247,7 @@ class TurnState:
     relevant: Callable[[], bool] | None = None  # an event turn: is it still worth saying?
     recalled: bool = False  # recall is used once per turn
     follow_set: bool = False  # the model already accepted following this turn; snapshots may lag
+    action_attempted: bool = False  # a spoken promise must not override even a rejected action
     filler: str = ""  # said at once (the quick model's "Хм...", "Что?!"): the answer does not repeat it
     overlay: bool = False  # said on the move (an urgent incident): the body does not stop for it
     tools: list[Tool] = field(default_factory=list)  # offered to the model in this turn
