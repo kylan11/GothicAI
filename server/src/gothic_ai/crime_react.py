@@ -447,6 +447,9 @@ class CrimeReact:
                 verdict, reason = "server", f"{crime['kind']}:{role}"
         except _Fallback as error:
             reason = str(error)
+            # A lawful pickup (e.g. combat loot) must not reach the native theft penalty.
+            if reason == "noncrime" and held.kind == "theft" and held.other.upper() in HERO:
+                verdict, reaction = "server", Reaction("ignore")
         except TimeoutError:
             reason = "missing_crime" if crime is None else "deadline"
         except (GameError, ConnectionError) as error:

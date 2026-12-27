@@ -330,11 +330,28 @@ async def test_classified_noncrime_releases_immediately_without_waiting_for_dead
     if not held_first:
         system.link.receive(held())
     row = await finish(system)  # finishes within the helper's short window, not five seconds
-    assert row["verdict"] == "scripts" and row["reason"] == "noncrime"
+    assert row["verdict"] == "server" and row["reason"] == "noncrime"
+    assert row["reaction"] == "ignore" and verdicts(system)[0].to == "server"
     assert len(verdicts(system)) == 1 and system.link.actions == []
     system.link.receive(held())
     await asyncio.sleep(0)
     assert len(verdicts(system)) == 1
+
+
+async def test_lawful_loot_does_not_trigger_native_theft(system):
+    system.link.receive(deed(owner="WOLF", owner_npc_guild=27, witnesses=[HILDA]))
+    system.link.receive(held())
+    row = await finish(system)
+    assert row["reaction"] == "ignore" and row["reason"] == "noncrime"
+    assert verdicts(system)[0].to == "server" and not system.link.actions
+    assert not system.crimes.situation(HILDA)
+
+
+async def test_noncriminal_combat_still_reaches_native_defense(system):
+    system.link.receive(deed(kind="attack", victim=LOBART, victim_enemy=True))
+    system.link.receive(held().model_copy(update={"kind": "attack"}))
+    row = await finish(system)
+    assert row["reason"] == "noncrime" and verdicts(system)[0].to == "scripts"
 
 
 async def test_duplicate_deed_still_resolves_to_its_existing_crime(system):

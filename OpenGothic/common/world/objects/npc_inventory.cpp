@@ -16,6 +16,26 @@
 
 using namespace Tempest;
 
+namespace {
+
+bool hasForeignOwner(const HeroDeed& pickup, const GuildTraits& guilds) {
+  // Use the pre-stack owner, then the room, in the same order as Crimes._ownership.
+  const auto privateGuild = [&](int32_t guild) {
+    return guild>int32_t(guilds.none) && guild!=int32_t(guilds.publicGuild);
+    };
+  if(!pickup.owner.npc.empty())
+    return pickup.owner.npc!=pickup.culprit.npc;
+  if(pickup.itemDropped)
+    return false;
+  if(privateGuild(pickup.ownerGuild))
+    return pickup.ownerGuild!=pickup.heroGuild;
+  if(!pickup.roomOwner.npc.empty())
+    return pickup.roomOwner.npc!=pickup.culprit.npc;
+  return privateGuild(pickup.roomGuild) && pickup.roomGuild!=pickup.heroGuild;
+  }
+
+}
+
 Item* Npc::addItem(const size_t item, size_t count) {
   return invent.addItem(item,count,owner);
   }
@@ -80,7 +100,7 @@ Item* Npc::takeItem(Item& item) {
   if(deed!=nullptr && !isPlayer())
     deed->collectWitnesses(*this,nullptr);
   it = addItem(std::move(ptr));
-  if(isPlayer() && it!=nullptr)
+  if(isPlayer() && it!=nullptr && deed!=nullptr && hasForeignOwner(*deed,owner.guildTraits()))
     owner.sendPassivePerc(*this,*this,*it,PERC_ASSESSTHEFT,std::move(deed));
   else if(it!=nullptr && deed!=nullptr)
     GameHost::inst().emitHeroDeed(*deed);

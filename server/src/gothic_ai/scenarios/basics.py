@@ -31,6 +31,7 @@ from ..protocol import (
     DialogChosen,
     FollowEnded,
     GameMessage,
+    HeroDeed,
     LineStarted,
     NpcActResult,
     NpcActType,
@@ -1423,6 +1424,35 @@ async def m5c_free_npc(
     return results
 
 
+async def _tower_pickup(link: GameLink, npc: str) -> str:
+    """Take a real unowned potion while Xardas can still react to the hero."""
+    ready = await _until_async(
+        lambda: link.npc_view([npc]), lambda views: bool(views and views[0].theft_ready), 5
+    )
+    if not ready:
+        return "failed (no native theft callback)"
+    potion = "ITPO_HEALTH_01"
+    pickups: list[HeroDeed] = []
+    alerts: list[str] = []
+
+    def observe(msg: GameMessage) -> None:
+        if isinstance(msg, HeroDeed) and msg.kind == "take_item" and msg.item == potion:
+            pickups.append(msg)
+        if isinstance(msg, (NpcEvent, PerceptionHeld)) and msg.kind == "theft" and msg.npc == npc:
+            alerts.append(msg.type)
+
+    link.listeners.append(observe)
+    try:
+        await link.debug("player_take", item=potion, distance=1250)
+        await _until(lambda: bool(pickups), 5)
+        await asyncio.sleep(1.5)  # let the native reaction and pickup animation finish
+        view = (await link.npc_view([npc]))[0]
+        ok = len(pickups) == 1 and not alerts and view.state != "ZS_ATTACK" and view.weapon == "none"
+        return f"{'done' if ok else 'failed'} ({len(pickups)} pickups, {alerts=}, {view.state})"
+    finally:
+        link.listeners.remove(observe)
+
+
 async def m5e_talk(
     link: GameLink,
     dialogue: DialogueManager,
@@ -1534,6 +1564,8 @@ async def m5e_talk(
                         )
                     await link.story_effect(npc, [{"do": "end"}])
                     await _until_async(link.story_state, lambda state: not state["dialog"], 5)
+                    if check_city:
+                        results["tower_pickup"] = await _tower_pickup(link, npc)
                 results["native_dialog_after_voice"] = (
                     f"{'done' if opened else 'failed'} ({distance:.0f} cm away; options: {entries})"
                 )

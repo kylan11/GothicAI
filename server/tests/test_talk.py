@@ -476,15 +476,14 @@ async def test_the_heros_doings_mid_conversation_are_remembered():
         await fake.roster(XARDAS_NEAR)
         await fake.send(type="player_text", text="Смотри", focus=XARDAS)
         await _until(lambda: fake.said == ["Убери меч."])
+        await fake.send(type="npc_event", npc=XARDAS, kind="theft", other="PLAYER", distance=300)
         await fake.send(type="npc_event", npc=XARDAS, kind="weapon_drawn", other="PLAYER", distance=300)
-        await _until(lambda: dialogue.conversations[XARDAS].history[-1].role == "developer")
+        await _until(lambda: "drew a weapon" in dialogue.conversations[XARDAS].history[-1].content)
     finally:
         await cm.__aexit__(None, None, None)
 
-    assert (
-        dialogue.conversations[XARDAS].history[-1].content
-        == "[The hero drew a weapon during your conversation]"
-    )
+    notes = [m.content for m in dialogue.conversations[XARDAS].history if m.role == "developer"]
+    assert notes == ["[The hero drew a weapon during your conversation]"]
 
 
 async def test_a_free_npc_is_held_only_to_hand_an_item_over():

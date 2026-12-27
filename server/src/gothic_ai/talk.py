@@ -99,14 +99,12 @@ IDLE_STATES = ("ZS_STAND", "ZS_SIT", "ZS_SMALLTALK", "ZS_GUARD")
 # ask_witness, a walk to its chest), or lead him somewhere (guide.py): it has not walked away
 ERRANDS = frozenset({"check", "witness", "chest", "lead"})
 
-# what the hero does mid-conversation, for the partner's memory (npc_event kinds; perceptions of an
-# attached npc map to them below)
+# Crimes.situation supplies witnessed thefts with the actual victim. A pickup alone proves neither.
 HERO_ACTS = {
     "weapon_drawn": "The hero drew a weapon during your conversation",
     "threatened": "The hero pointed a weapon at you during your conversation",
     "attack": "The hero attacked {detail} during your conversation",
     "magic": "The hero is casting a spell during your conversation",
-    "theft": "The hero stole from you during your conversation",
     "murder": "The hero killed {detail} during your conversation",
 }
 PERC_ACTS = {"DRAWWEAPON": "weapon_drawn", "ASSESSTHREAT": "threatened"}
