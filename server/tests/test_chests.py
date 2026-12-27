@@ -29,16 +29,16 @@ START = [
 
 
 def chest(items=START) -> dict:
-    """Brago's chest in the bandits' cave, as the bridge has it: nobody owns it, it stands by his routine."""
+    """Brago carries the key to the chest in the bandits' cave."""
     return {
         "id": CAVE,
-        "why": "home",
+        "why": "key",
         "pos": [18030.0, 3240.0, -21880.0],
         "distance": 700.0,
         "waypoint": "NW_XARDAS_BANDITS_05",
         "locked": True,
         "key": "ITKE_BANDIT",
-        "has_key": False,
+        "has_key": True,
         "items": copy.deepcopy(items),
         "start": copy.deepcopy(START),
     }
@@ -100,7 +100,7 @@ async def test_it_knows_what_lies_in_its_chest(tmp_path, monkeypatch, lang, ques
         await cm.__aexit__(None, None, None)
 
     assert (
-        "The chest where you live — 7 m away, locked. As far as you know, it contains: Bow — Shortbow "
+        "The chest you have a key for — 7 m away, locked. As far as you know, it contains: Bow — Shortbow "
         "(ITRW_BOW_L_01), Gold (ITMI_GOLD) ×29, Стрела (ITRW_ARROW) ×15."
     ) in situation(llm)
     assert f"Write every spoken line in {language}" in llm.calls[0][0]
@@ -117,7 +117,7 @@ async def test_no_chest_no_tool(tmp_path):
         await _until(lambda: len(llm.calls) == 1 and not dialogue.speaking(BRAGO))
     finally:
         await cm.__aexit__(None, None, None)
-    assert "The chest where you live" not in situation(llm)
+    assert "The chest you have a key for" not in situation(llm)
     assert CHEST not in [t.name for t in llm.calls[0][2]]
 
 
@@ -257,6 +257,20 @@ async def test_what_it_knows_of_its_chest_is_kept_in_the_save_branch(tmp_path):
         assert again.known(BRAGO)[CAVE].items[GOLD] == (19, "Золото")
     finally:
         await cm2.__aexit__(None, None, None)
+
+
+async def test_deals_ignore_remembered_chests_without_current_access(tmp_path):
+    fake = FakeGame()
+    fake.chests[BRAGO] = [chest()]
+    async with connected(fake) as link:
+        desk = ChestDesk(link, MemoryStore(tmp_path / "m.sqlite3"))
+        await desk.prepare(BRAGO)
+        assert BOW in desk.in_chests(BRAGO)
+        fake.chests[BRAGO] = []
+        await desk.chests(BRAGO, fresh=True)
+        assert CAVE in desk.known(BRAGO)
+        assert not desk.in_chests(BRAGO)
+        assert not desk.situation(BRAGO)
 
 
 async def test_a_deal_points_to_what_it_keeps_in_its_chest(tmp_path):

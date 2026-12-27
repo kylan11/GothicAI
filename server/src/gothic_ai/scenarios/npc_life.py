@@ -553,8 +553,8 @@ async def chests_scenario(
     chest, and go to take it out). The hero goes up to Brago in the bandits' cave below Xardas's tower and,
     unseen, takes the gold out of the chest there; then asks Brago for a bow. Given: Brago takes the bow
     from his chest. The separate live `chests_lobart` scenario keeps the model's own decision. Checks:
-    - chest: the bridge counts the cave's chest as Brago's (nobody owns it, it stands by his routine), with
-      a bow in it;
+    - access: a nearby street routine gives no access to the locked city tower;
+    - chest: Brago's key gives him access to the chest with the bow;
     - knows: Brago's situation tells what lies in it, as he knows: the bow and the gold too;
     - fetched: the given `chest` call makes him walk to the chest, open it and take the bow
       out; the bow is in his hands and no longer in the chest;
@@ -571,6 +571,13 @@ async def chests_scenario(
         results[name] = f"{'done' if ok else 'failed'}{f' ({detail})' if detail != '' else ''}"
 
     bow, gold = item, "ITMI_GOLD"
+    shop = await link.npc_chests("VLK_458_RUPERT")
+    check(
+        "access",
+        any(c.why == "home" for c in shop)
+        and all(c.id != "MOB_7414_266_-6398" and (c.why != "home" or not c.locked) for c in shop),
+        [(c.id, c.why) for c in shop],
+    )
     fetch = ToolCall(CHEST, {"take": [{"item": bow, "count": 1}], "put": [], "chest": None})
     off = model_off(dialogue)
     off.given("дано: Браго берёт лук из сундука", who=npc, when="продай", calls=[fetch])

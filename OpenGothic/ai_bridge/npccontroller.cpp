@@ -52,6 +52,7 @@ constexpr float    WalkSameSpotCm   = 100;   // a replanned waynet route got stu
 constexpr uint64_t WalkProgressMs   = 5000;
 constexpr float    TakeRange        = 2000;  // cm: take_item picks up the nearest such thing within this
 constexpr float    ChestNear        = 300;   // cm: use_chest walks to the chest's waypoint from farther
+constexpr uint64_t ChestStuckMs     = 6000;
 constexpr uint64_t StateStartMs     = 3000;  // fight/flee: the script state must begin within this
 
 using AiNpc::upper;
@@ -796,6 +797,19 @@ void NpcController::updateAction(World& world, Controlled& c, Npc& npc, uint64_t
       }
     }
   if(npc.isAiBusy()) {
+    if(a.type=="use_chest" && !a.opened && npc.interactive()==nullptr) {
+      const auto pos = npc.position();
+      if(npc.haveOutput() || a.movedAt==0 || (pos-a.movedFrom).quadLength()>=FollowMovedCm*FollowMovedCm) {
+        a.movedFrom = pos;
+        a.movedAt = now;
+        }
+      else if(now>=a.movedAt+ChestStuckMs) {
+        npc.clearAiQueue();
+        npc.clearGoTo();
+        finishAction(&world,c,"failed","path to chest blocked");
+        return;
+        }
+      }
     if(now>=a.deadline) {
       npc.clearAiQueue();
       finishAction(&world,c,"timeout","");

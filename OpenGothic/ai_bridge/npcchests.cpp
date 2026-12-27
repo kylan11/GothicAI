@@ -1,4 +1,5 @@
 #include "npcchests.h"
+#include "game/herodeed.h"
 #include "game/storyscripthost.h"
 
 #include <algorithm>
@@ -23,7 +24,7 @@
 
 namespace {
 
-constexpr float HomeRange = 1500;  // cm: a chest nobody owns this close to a point of its routine is the npc's
+constexpr float HomeRange = 1500;
 
 using AiNpc::upper;
 
@@ -131,16 +132,31 @@ std::string NpcChests::whose(World& world, Npc& npc, Interactive& chest) {
     return "owner";
   if(hasKey(world,npc,chest))
     return "key";
-  if(!owner.empty())
-    return {};  // another's
+  if(!owner.empty() || chest.isLocked())
+    return {};
+  // Chest origins can lie just under the floor. Sample inside the room.
+  const auto room = world.roomAt(chest.position()+Tempest::Vec3(0,50,0));
+  if(room.empty())
+    return {};
   bool home = false;
   npc.forEachRoutine([&](const Npc::RoutineInfo& r) {
     if(home || r.point.empty())
       return;
-    if(auto wp = world.findPoint(r.point))
-      home = dist(wp->position(),chest.position())<=HomeRange;
+    if(auto wp = world.findPoint(r.point,false))
+      home = dist(wp->position(),chest.position())<=HomeRange && world.roomAt(wp->position())==room;
     });
-  return home ? "home" : std::string();
+  if(!home)
+    return {};
+  const auto pos = chest.position();
+  const auto deed = HeroDeed::snapshot(npc,"take_item",nullptr,nullptr,&chest,0,&pos);
+  const auto& guilds = world.guildTraits();
+  const auto foreign = [&](int32_t guild) {
+    return guild>int32_t(guilds.none) && guild!=int32_t(guilds.publicGuild) && guild!=deed->heroGuild;
+    };
+  if(foreign(deed->chestGuild) || foreign(deed->roomGuild) ||
+     (!deed->roomOwner.npc.empty() && deed->roomOwner.npc!=deed->culprit.npc))
+    return {};
+  return "home";
   }
 
 std::string NpcChests::items(World& world, Interactive& chest) {

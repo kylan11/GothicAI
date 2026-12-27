@@ -2,8 +2,8 @@
 or to put it in.
 
 **Which chests are its own** the bridge decides (npcchests.cpp, `npc_chests`, v28): the world's data names
-it the owner (Lobart, Lee, Rukhar), it carries its key, or nobody owns the chest and it stands by a point of
-the npc's daily routine (Brago's in the bandits' cave).
+it the owner (Lobart, Lee, Rukhar), it carries the key (Brago), or an unlocked, unowned chest shares a
+room with a nearby point of its daily routine.
 
 **Truth and belief** (the deception pillar: code owns truth, npc's own beliefs):
 - the game knows what really lies in a chest;
@@ -236,8 +236,11 @@ class ChestDesk:
     def in_chests(self, npc: str) -> Items:
         """What the npc knows it keeps in its chests, all of them (deals.py: a thing it offers is there)."""
         out: Items = {}
-        for k in self.known(npc).values():
-            for item, (count, name) in k.items.items():
+        known = self.known(npc)
+        for chest in self._chests.get(npc.upper(), (0, []))[1]:
+            if chest.id not in known:
+                continue
+            for item, (count, name) in known[chest.id].items.items():
                 out[item] = (out.get(item, (0, name))[0] + count, name)
         return out
 
@@ -384,7 +387,7 @@ class ChestDesk:
                     except (GameError, TimeoutError):
                         returned = False  # the chest transfer has already happened
             except (GameError, TimeoutError) as err:
-                return f"You could not reach the chest: {err or type(err).__name__}", False
+                return f"You could not reach the chest: {str(err) or type(err).__name__}", False
             finally:
                 dialogue.return_body(conv, CHEST)
             if res.status != "done":

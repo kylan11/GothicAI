@@ -9,8 +9,7 @@ class Interactive;
 
 // An npc's chests (v28, docs/npc-tools.md «Сундуки»): which the npc may call its own, what lies in them, and
 // the chest by its id for `use_chest`. The world's own data names an owner for few chests (Lobart, Lee,
-// Rukhar): a chest is also the npc's when it carries its key, or when nobody owns it and it stands by a
-// point of the npc's daily routine (Brago's in the bandits' cave).
+// Rukhar). A key also grants access. Only unlocked, unowned chests in the same room count by routine.
 namespace NpcChests {
   // Script name or original MOB_x_y_z. Coincident chests get distinct persistent names.
   std::string  id(Interactive& chest);

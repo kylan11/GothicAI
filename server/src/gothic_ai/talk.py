@@ -982,7 +982,7 @@ class TalkDesk:
         """Hold a free npc's body for `why` (attach it). An npc someone else holds is lent as it is."""
         npc = npc.upper()
         entry = self.people.get(npc)
-        if why in ("lead", "follow") and entry and entry.activity == "dialog":
+        if why in ("lead", "follow", "chest") and entry and entry.activity == "dialog":
             if not await self._after_dialog(npc):
                 return False
         if self.link.body_owned(npc):

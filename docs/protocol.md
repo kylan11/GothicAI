@@ -974,7 +974,7 @@ Bridge: [npcchests.cpp](../OpenGothic/ai_bridge/npcchests.cpp), [npccontroller.c
 | Field | Purpose |
 |---|---|
 | `id` | name of the world (`CHEST_LOBART`), otherwise place: `MOB_<x>_<y>_<z>` |
-| `why` | `owner` — NPC master-written; `key` — he has a key; `home` — no owner, the chest is 15 m from the point of its order |
+| `why` | `owner` for the recorded owner, `key` for a key holder, `home` for an unlocked, unowned chest within 15 m of a routine point in the same named room |
 | `pos`, `distance`, `waypoint` | where it costs, how much to NPC (cm), the nearest point of the path |
 | `locked`, `key`, `has_key` | if the key is locked now, the key symbol, if the key is locked NPC |
 | `items[]` | laying: `item`, `name`, `count` |

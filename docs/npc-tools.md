@@ -1199,7 +1199,7 @@ B1 M1 B2 B3 M2 B4 M3 M4.
 **Whose chest.** In the world data, the -NPC host is recorded from three chests from 159: Lobart, Lee, Ruhar. Six more owners have a guild. So the bridge decides that:
 - `owner` — NPC master-written;
 - `key` —  NPC has the key to the chest with it. Brago has a "chest key" (`ItKe_Bandit`) in his inventory from a chest in a cave;
-- `home` — there is no owner, and the chest is in 15 m from the point of order NPC.
+- `home` applies only to unlocked, unowned chests within 15 m of a routine point in the same named room. A nearby street or a different room does not grant access.
 
 **Truth and faith** (the basis of "deception": the truth knows the code, NPC – representations).
 - What is in the chest, the game knows (`npc_chests`).
