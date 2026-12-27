@@ -189,62 +189,68 @@ void ChatOverlay::pttReset() {
   tPendingText.clear();
   }
 
-void ChatOverlay::addLine(std::string speaker, std::string text, uint32_t showMs, bool player) {
-  Entry e;
-  e.player     = player;
-  e.inDialog   = GameHost::inst().isInDialog();
-  e.speaker    = std::move(speaker);
-  e.text       = std::move(text);
-  e.shownUntil = Application::tickCount() + showMs + LingerMs;
-  log.push_back(std::move(e));
+void ChatOverlay::append(Entry line) {
+  log.push_back(std::move(line));
   while(log.size()>MaxLog)
     log.pop_front();
   update();
   }
 
-void ChatOverlay::upsertLine(std::string_view key, std::string speaker, std::string text, uint32_t showMs) {
+void ChatOverlay::showLine(Entry line, uint32_t showMs) {
+  subtitle         = std::move(line);
+  subtitleInDialog = GameHost::inst().isInDialog();
+  shownUntil       = Application::tickCount() + showMs + LingerMs;
+  update();
+  }
+
+void ChatOverlay::addLine(std::string speaker, std::string text, uint32_t showMs, bool player) {
+  append({{},std::move(speaker),std::move(text)});
+  auto line = log.back();
+  if(player)
+    line.speaker.clear();
+  showLine(std::move(line),showMs);
+  }
+
+void ChatOverlay::upsertLine(std::string_view key, std::string speaker, std::string text) {
   for(auto it=log.rbegin(); it!=log.rend(); ++it) {
     if(it->key!=key)
       continue;
-    it->text       = std::move(text);
-    if(it->spoken.empty())
-      it->shownUntil = std::max(it->shownUntil, Application::tickCount() + showMs + LingerMs);
+    it->text = std::move(text);
     update();
     return;
     }
-  addLine(std::move(speaker),std::move(text),showMs);
-  log.back().key = std::string(key);
+  append({std::string(key),std::move(speaker),std::move(text)});
   }
 
-void ChatOverlay::spokenLine(std::string_view key, std::string_view text, uint32_t showMs) {
-  for(auto it=log.rbegin(); it!=log.rend(); ++it)
-    if(it->key==key) {
-      it->spoken = text;
-      it->shownUntil = Application::tickCount() + showMs + LingerMs;
-      update();
-      return;
-      }
+void ChatOverlay::spokenLine(std::string_view key, std::string speaker, std::string_view text, uint32_t showMs) {
+  showLine({std::string(key),std::move(speaker),std::string(text)},showMs);
+  // A short line can start before the first transcript update.
+  if(std::none_of(log.begin(),log.end(),[&](const Entry& e){ return e.key==key; }))
+    append(subtitle);
   }
 
 void ChatOverlay::cut(std::string_view key, std::string said) {
-  const uint64_t now = Application::tickCount();
+  if(subtitle.key==key) {
+    if(!said.empty() && said.ends_with(subtitle.text)) {
+      subtitle.text += " -";
+      shownUntil = Application::tickCount() + LingerMs;
+      } else {
+      shownUntil = 0;
+      }
+    }
   for(auto it=log.rbegin(); it!=log.rend(); ++it) {
     if(it->key!=key)
       continue;
-    it->spoken.clear();
-    if(said.empty()) {
-      it->shownUntil = now;
-      } else {
-      it->text       = std::move(said) + " -";
-      it->shownUntil = now + LingerMs;
-      }
-    update();
-    return;
+    it->text = said.empty() ? std::string() : std::move(said) + " -";
+    break;
     }
+  update();
   }
 
 void ChatOverlay::clearLines() {
   log.clear();
+  subtitle = {};
+  shownUntil = 0;
   status.clear();
   partial.clear();
   update();
@@ -256,7 +262,7 @@ void ChatOverlay::setStatus(std::string text) {
   }
 
 bool ChatOverlay::hasVisibleContent() const {
-  return !log.empty() && log.back().shownUntil>Application::tickCount();
+  return shownUntil>Application::tickCount();
   }
 
 void ChatOverlay::tick() {
@@ -269,13 +275,11 @@ void ChatOverlay::tick() {
     }
   auto& host = GameHost::inst();
   if(host.dialogSubtitleFn) {
-    if(!log.empty() && (log.back().inDialog!=host.isInDialog() ||
-       (host.isInDialog() && host.dialogPartnerFn && !host.dialogPartnerFn())))
-      log.back().shownUntil = 0;
+    if(subtitleInDialog!=host.isInDialog() ||
+       (host.isInDialog() && host.dialogPartnerFn && !host.dialogPartnerFn()))
+      shownUntil = 0;
     if(!hidden && !active && !recording && hasVisibleContent()) {
-      const auto& line = log.back();
-      host.dialogSubtitleFn(line.player ? std::string_view{} : std::string_view(line.speaker),
-                            line.spoken.empty() ? line.text : line.spoken);
+      host.dialogSubtitleFn(subtitle.speaker,subtitle.text);
       } else {
       host.dialogSubtitleFn({},{});
       }

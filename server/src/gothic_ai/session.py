@@ -379,7 +379,7 @@ def _init_social_and_deals(
     gates = state.story_ctx.init_gates(
         args, link, pack, graph, dialogue=state.dialogue, crimes=state.crime_ctx.crimes,
     )
-    item_labels = english_item_labels() if pack.is_gothic_default else None
+    item_labels = english_item_labels(personas.game_dir) if pack.is_gothic_default else None
     social_tasks = state.dialogue_ctx.init_social_extensions(
         args,
         link,

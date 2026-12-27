@@ -74,6 +74,7 @@ class FakeGame:
         self.people: list[dict[str, Any]] = []  # what story_people answers: the world's people and their days
         self.item_names: dict[str, str] = {}
         self.item_values: dict[str, int] = {}
+        self.item_sell_prices: dict[str, int] = {}
         self.fns: dict[str, int] = {}  # story_eval: what helper predicates of the scripts come to (C_X())
         self.attitudes: dict[str, int] = {}  # NPC_GETATTITUDE towards HERO; default ATT_NEUTRAL
         self.guild_attitudes: dict[tuple[int, int], int] = {}  # WLD_GETGUILDATTITUDE, npc -> hero guild
@@ -336,6 +337,11 @@ class FakeGame:
                 if self.protocol >= 67:
                     value["item_values"] = {
                         i: self.item_values[i] for i in msg.get("items", []) if i in self.item_values
+                    }
+                if self.protocol >= 70:
+                    value["item_sell_prices"] = {
+                        i: self.item_sell_prices[i]
+                        for i in msg.get("items", []) if i in self.item_sell_prices
                     }
                 await self.send(type="result", req=msg["req"], ok=True, value=value)
             case "npc_view":

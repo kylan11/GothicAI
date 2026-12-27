@@ -10,6 +10,8 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from . import executor, npc_tools
+from .deal_items import APPRAISE_TOOL, parse_items, trade_request
+from .deal_models import PROPOSE_DEAL
 from .dialogue_constants import (
     FIGHTS_HERO,
     PARALLEL_ACT_HINT,
@@ -20,7 +22,7 @@ from .dialogue_constants import (
     STEP_RETRIES,
 )
 from .dialogue_state import Conversation, StaleTurn, TurnState
-from .dialogue_text import SentenceSplitter, SpeechPiece, game_time, to_game_text
+from .dialogue_text import SentenceSplitter, SpeechPiece, clean_tool_text, game_time, to_game_text
 from .embeddings import EmbedError
 from .game import GameError
 from .llm import Item, LLMError, Message, Tool, ToolCall, ToolChoice, ToolResult
@@ -299,6 +301,13 @@ class DialogueTurnsMixin:
         first_said = to_game_text(state.filler)
         for step in range(MAX_STEPS):
             choice: ToolChoice | None = "required" if state.act and step == 0 else tool_choice(step)
+            if choice == "none" and speak and self.llm.name == "local":
+                words = "Finish in one short spoken sentence. No more actions, tags or code."
+                if conv.trade_goods:
+                    words += " Offers await acceptance. A rejected trade exchanged nothing."
+                hint = Message("developer", words)
+                request.append(hint)
+                added.append(hint)
             st = trace.step(added, choice, silent=not speak)
             while True:
                 said = state.text.strip()
@@ -348,7 +357,21 @@ class DialogueTurnsMixin:
                 quick_line = None
             if state.relevant is not None and not state.relevant() and not (speak and state.text.strip()):
                 raise StaleTurn  # the incident is over: nothing said yet, or only late acts are left
-            calls = [i for i in done.items if isinstance(i, ToolCall)]
+            calls = [i for i in done.items if isinstance(i, ToolCall) and choice != "none"]
+            blocked = choice == "none" and any(isinstance(i, ToolCall) for i in done.items)
+            if speak and (blocked or ("<" in done.text and done.text.strip() != clean_tool_text(done.text))):
+                trace.event("tool_markup_filtered", step=step)
+                log.warning("%s: discarded tool markup on step %d", conv.npc, step + 1)
+                if not state.text.strip() and not calls and conv.trigger and conv.trigger.role == "user":
+                    reply = notice("trade_pending" if conv.trade_goods else "repeat_question")
+                    state.text = reply
+                    await self._line(conv, state, reply)
+            # A pickup can come before the appraisal in the same batch.
+            for call in calls:
+                if call.name in (APPRAISE_TOOL.name, PROPOSE_DEAL):
+                    goods, _ = parse_items(call.arguments.get("hero_gives"))
+                    if goods:
+                        conv.trade_goods.update(goods)
             outcomes = []
             for call in calls:
                 before = [t.name for t in state.tools]
@@ -374,7 +397,14 @@ class DialogueTurnsMixin:
                 ToolResult(c.call_id, tool_output(o, said))
                 for c, o in zip(calls, outcomes, strict=True)
             ]
-            added = [*done.items, *results]
+            added = []
+            for item in done.items:
+                if isinstance(item, Message) and "<" in item.content:
+                    if not (words := clean_tool_text(item.content)):
+                        continue
+                    item = replace(item, content=words)
+                added.append(item)
+            added.extend(results)
             request += added
         return "completed"
 
@@ -458,6 +488,7 @@ class DialogueTurnsMixin:
         came meanwhile are kept for the whole situation that follows."""
         if conv.new_meeting:
             conv.new_meeting = False
+            conv.trade_goods.clear()
             if conv.memory.entries or conv.memory.summary:
                 when = game_time(self.link.snapshots.get(conv.npc))
                 self._note(conv, f"You meet the hero again{f', {when}' if when else ''}")
@@ -530,8 +561,13 @@ class DialogueTurnsMixin:
         """Handle a call of the model. Checks run here, against what the npc has and sees: a rejection
         goes back to the model at once. Accepted commitments are carried out after the npc's line."""
         snap = self.link.snapshots.get(conv.npc)
-        if all(t.name != call.name for t in state.tools):  # in the request, but not offered in this turn
+        offered = next((t for t in state.tools if t.name == call.name), None)
+        if offered is None:
             return ToolOutcome(f"Отклонено: сейчас {call.name} тебе недоступен.", "rejected")
+        if call.name == PROPOSE_DEAL and self.llm.name == "local":
+            fields = offered.parameters["properties"]
+            if call.arguments.keys() - fields.keys():
+                return ToolOutcome("Rejected: only include terms listed in the offer tool.", "rejected")
         match call.name:
             case npc_tools.END_CONVERSATION:
                 state.end_requested = True
@@ -561,6 +597,13 @@ class DialogueTurnsMixin:
             case npc_tools.TAKE_ITEM:
                 sight = state.sight
                 item = str(call.arguments.get("item", "")).strip().upper()
+                if item in conv.trade_goods or (
+                    conv.trigger and conv.trigger.role == "user" and trade_request(conv.trigger.content)
+                ):
+                    return ToolOutcome(
+                        "Rejected: those goods belong to the hero. Ask the hero to pick them back up. "
+                        "Use propose_deal to exchange them on acceptance.", "rejected"
+                    )
                 thing = sight.things.get(item) if sight is not None else None
                 if thing is None:
                     seen = ", ".join(sight.things) if sight is not None and sight.things else "ничего"

@@ -9,8 +9,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .chronicle import Chronicle, Fact
-from .contracts import GOLD, STASH_FILE, Give
+from .contracts import STASH_FILE, Give
 from .memory import MEETING_NOTES
+from .worldpack import active_currency_item
 
 if TYPE_CHECKING:
     from .deals import Deal, Debt
@@ -46,16 +47,17 @@ def meeting_words(conv: Conversation) -> tuple[str, ...]:
 
 
 def _gold(gives: Iterable[Give]) -> int:
-    return sum(g.count for g in gives if g.item == GOLD)
+    return sum(g.count for g in gives if g.item == active_currency_item())
 
 
 def _fact_gold(items: Iterable[dict[str, Any]]) -> int:
-    return sum(int(g["count"]) for g in items if g.get("item") == GOLD)
+    return sum(int(g["count"]) for g in items if g.get("item") == active_currency_item())
 
 
 def _gift(fact: Fact) -> int:
     given = _fact_gold(fact.get("npc_gives", ()))
     given += _fact_gold((fact.get("npc_later") or {}).get("items", ()))
+    given -= fact.get("purchase_gold", 0)
     return max(0, given - _fact_gold(fact.get("later", ())) - _fact_gold(fact.get("hero_gives", ())))
 
 
@@ -77,7 +79,7 @@ class Purse:
 
     def error(self, deal: Deal, debts: Iterable[Debt], hero_words: Collection[str]) -> str:
         limits = self.rules.get(deal.npc)
-        if limits is None:
+        if limits is None or deal.purchase_gold:
             return ""
         given = _gold(deal.npc_gives) + (_gold(deal.npc_later.gives) if deal.npc_later else 0)
         if (
@@ -96,10 +98,11 @@ class Purse:
                 "Offer a loan for more and put the repayment in hero_later."
             )
         repaid = {d.id for d in deal.repay}
+        currency = active_currency_item()
         owed = sum(
             d.give.count
             for d in debts
-            if d.npc == deal.npc and not d.paid and d.give.item == GOLD and d.id not in repaid
+            if d.npc == deal.npc and not d.paid and d.give.item == currency and d.id not in repaid
         )
         if later > 0 and owed + later > limits["loan"]:
             return (

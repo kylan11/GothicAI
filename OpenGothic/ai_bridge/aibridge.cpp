@@ -34,7 +34,7 @@ using namespace Tempest;
 
 namespace {
 
-constexpr int         ProtocolVersion = 69;
+constexpr int         ProtocolVersion = 70;
 AiBridge*             activeBridge    = nullptr;
 constexpr const char* DefaultUrl      = "ws://127.0.0.1:47817";
 

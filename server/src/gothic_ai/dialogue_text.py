@@ -15,9 +15,10 @@ from .protocol import MOODS, Cue, Mood, Snapshot
 _MARKDOWN = re.compile(r"[*_#`~]+")
 _SPACES = re.compile(r"\s+")
 _CALL_SUFFIX = re.compile(r"\s*[({\[:=]")
+_ITEM_ID = re.compile(r"\bIT[A-Z]{2}_[A-Z0-9_]+\b", re.I)
 _TOOL_SYNTAX = re.compile(
     r"\b(?:functions?|protoc)\b|to\s*=\s*tools\.|[\"']arguments[\"']|\bcall_id\b|"
-    r"</?tool_call\b|\{\s*[\"']name[\"']",
+    r"</?(?:tool_call|parameter)\b|\{\s*[\"']name[\"']",
     re.IGNORECASE,
 )
 
@@ -25,7 +26,7 @@ _TOOL_SYNTAX = re.compile(
 def tool_leak(text: str, names: Collection[str]) -> bool:
     """Single words like 'look' and 'where' are ordinary speech without call syntax."""
     known = {name.casefold() for name in names}
-    if _TOOL_SYNTAX.search(text):
+    if _TOOL_SYNTAX.search(text) or _ITEM_ID.search(text):
         return True
     for match in re.finditer(r"\w+", text):
         word = match.group().casefold()
@@ -359,15 +360,62 @@ class BracketFragment:
 SpeechPiece = str | MoodTag | CueTag | FeltTag | BracketFragment
 
 
+_ELEMENT = re.compile(r"<(/?)([a-zA-Z_][\w.:-]*)[^<>]*>")
+
+
+class ToolMarkup:
+    """Keep XML calls and their arguments out of speech, even across token and line breaks."""
+
+    def __init__(self) -> None:
+        self._partial = ""
+        self._outer = ""
+        self._depth = 0
+
+    def feed(self, text: str) -> str:
+        if not self._partial and "<" not in text:
+            return "" if self._outer else text
+        text = self._partial + text
+        self._partial = ""
+        out = []
+        start = 0
+        for tag in _ELEMENT.finditer(text):
+            name = tag[2].casefold()
+            if not self._outer:
+                out.append(text[start:tag.start()])
+                out.append(" ")
+                if not tag[1] and not tag[0].endswith("/>"):
+                    self._outer = name
+                    self._depth = 1
+            elif name == self._outer and not tag[0].endswith("/>"):
+                self._depth += -1 if tag[1] else 1
+                if not self._depth:
+                    self._outer = ""
+            start = tag.end()
+        tail = text[start:]
+        if (pos := tail.rfind("<")) >= 0 and re.fullmatch(r"</?(?:[a-zA-Z_][^<>]*)?", tail[pos:]):
+            self._partial = tail[pos:]
+            tail = tail[:pos]
+        if not self._outer:
+            out.append(tail)
+        return "".join(out)
+
+
+def clean_tool_text(text: str) -> str:
+    """Keep written-out calls out of subsequent prompts, including earlier saved replies."""
+    return _ITEM_ID.sub("", ToolMarkup().feed(text)).strip() if "<" in text else text
+
+
 class MoodTags:
     """Strip bracketed asides from speech and turn short, complete tags into animation cues."""
 
     def __init__(self, *, keep_fragments: bool = False) -> None:
+        self._markup = ToolMarkup()
         self._keep_fragments = keep_fragments
         self._depth = 0
         self._tag: str | None = None
 
     def feed(self, text: str) -> list[SpeechPiece]:
+        text = self._markup.feed(text)
         out: list[SpeechPiece] = []
         start = 0
         for i, char in enumerate(text):
@@ -407,6 +455,7 @@ class MoodTags:
         return out
 
     def flush(self) -> list[SpeechPiece]:
+        self._markup = ToolMarkup()
         self._depth = 0
         self._tag = None
         return []

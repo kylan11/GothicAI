@@ -16,6 +16,12 @@ log = logging.getLogger("gothic_ai.deals")
 
 
 class DealAcceptMixin:
+    def _remove_offer(self, deal: Deal) -> None:
+        if self.open.get(deal.npc) is deal:
+            del self.open[deal.npc]
+            if conv := self.dialogue.conversations.get(deal.npc):
+                conv.trade_goods.clear()
+
     def _abort_accepting(self, deal: Deal, token: Token) -> bool:
         if self._valid(token):
             return False
@@ -118,8 +124,7 @@ class DealAcceptMixin:
             except GateResultUnknown as err:
                 deal.state = "unknown"
                 if not self._valid(token):
-                    if self.open.get(deal.npc) is deal:
-                        del self.open[deal.npc]
+                    self._remove_offer(deal)
                     return
                 await self._send(DealHideCmd(deal=deal.id))
                 if not self._valid(token):
@@ -171,6 +176,7 @@ class DealAcceptMixin:
                     "npc_gives": [g.fact() for g in deal.npc_gives],
                     "hero_gives": [g.fact() for g in deal.hero_gives],
                     "gold": deal.gold(),
+                    **({"purchase_gold": deal.purchase_gold} if deal.purchase_gold else {}),
                     **({"let_pass": True} if deal.let_pass else {}),
                     "forgive": [lie.key for lie in deal.forgive],
                     "silence": [lie.key for lie in deal.silence],
@@ -188,8 +194,7 @@ class DealAcceptMixin:
                 }
             )
             deal.state = "done"
-            if self.open.get(deal.npc) is deal:
-                del self.open[deal.npc]
+            self._remove_offer(deal)
             repaid = {ref.key for ref in deal.crime_repay}
             forgiven = {
                 ref.key: ref for ref in (*deal.forgive, *deal.crime_repay) if isinstance(ref, CrimeRef)
@@ -399,8 +404,7 @@ class DealAcceptMixin:
         if not self._still_valid(token):
             return
         deal.state = state
-        if self.open.get(deal.npc) is deal:
-            del self.open[deal.npc]
+        self._remove_offer(deal)
         await self._send(DealHideCmd(deal=deal.id))
         if not self._still_valid(token):
             return

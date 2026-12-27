@@ -331,14 +331,14 @@ void SpeechDirector::onSayFace(World& world, const rapidjson::Value& msg) {
   }
 
 void SpeechDirector::onChatText(World& world, const rapidjson::Value& msg) {
-  // the reply as it is generated: shown right away, its lines voice it later
+  // Keep the transcript current. Only playback starts a subtitle.
   ensureChat();
   const auto symbol = JsonRead::str(msg,"npc");
   const auto text   = std::string(JsonRead::str(msg,"text"));
   Npc*       npc    = AiNpc::npcBySymbol(world,symbol);
   chat->upsertLine(JsonRead::str(msg,"reply"),
                    npc!=nullptr ? std::string(npc->displayName()) : std::string(symbol),
-                   text,LineLibrary::durationFor(text));
+                   text);
   }
 
 void SpeechDirector::onFeatToast(const rapidjson::Value& msg) {
@@ -882,11 +882,11 @@ void SpeechDirector::onLineStarted(const LineLibrary::Line& line) {
     }
   ensureChat();
   if(!line.reply.empty()) {
-    chat->spokenLine(line.reply,line.text,line.time);
+    chat->spokenLine(line.reply,std::move(name),line.text,line.time);
     return;
     }
   // keyed by the line: a hush cuts it (v15)
-  chat->upsertLine(line.id,std::move(name),line.text,line.time);
+  chat->spokenLine(line.id,std::move(name),line.text,line.time);
   }
 
 void SpeechDirector::onOriginalLine(std::string_view id) {

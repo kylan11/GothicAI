@@ -435,6 +435,39 @@ async def test_cavalorns_fragmented_tool_text_is_logged_without_being_said_or_re
     assert any(leak in warning and (npc in warning or "Кавалорн" in warning) for warning in warnings)
 
 
+async def test_xardas_tool_xml_cannot_speak_change_the_game_or_poison_memory(monkeypatch):
+    monkeypatch.setenv("GAME_LANG", "en")
+    monkeypatch.setattr(dialogue_module, "CHAT_TEXT_EVERY", 0)
+    xml = (
+        '[]<tool_call>\n<function=take_item>\n<parameter=item>\nITPL_STRENGTH_HERB_01\n'
+        '</parameter>\n</function>\n</tool_call>'
+    )
+    line = "Keep the herbs for now."
+    orphan = "ITFO_MILK\n</parameter>\n</tool_call>"
+    llm = FakeBackend(script=[FakeStep(line + xml), FakeStep(xml), FakeStep(orphan)], chunk=1, delay=0)
+    fake = FakeGame()
+    entries = []
+    async with scene_tts(per_char=0.0001) as (url, requests), connected(fake) as link:
+        dm = DialogueManager(
+            link, llm, PersonaProvider(None), tts=TtsClient(url), journal=Journal(entries.append)
+        )
+        conv = dm.open(XARDAS, "Xardas")
+        for n in (1, 2, 3):
+            await dm.say_as_player(XARDAS, "What do you think?")
+            await _until(lambda n=n: len(fake.say_ends) == n and fake.statuses[-1:] == ["idle"])
+        expected = [line, "What was that again?", "What was that again?"]
+        assert fake.said == [r["text"] for r in requests] == expected
+        assert not fake.acts
+        assert [e["text"] for e in entries if e["kind"] == "npc"] == expected
+        assert [m.content for m in conv.history if m.role == "assistant"] == expected
+        saved = dm.memory.load("test-branch", XARDAS).entries
+        assert [e.content for e in saved if e.role == "assistant"] == expected
+        assert all(
+            any(reply.startswith(m["text"]) for reply in expected)
+            for m in fake.received if m["type"] == "chat_text"
+        )
+
+
 class HiddenQuestTool:
     all_tools = (Tool("give_quest", "Assign a quest."),)
 

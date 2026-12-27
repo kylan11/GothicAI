@@ -513,6 +513,14 @@ std::string StoryWorld::state(World& world, const rapidjson::Value& msg) {
     }
   w.EndObject();
 
+  w.Key("item_sell_prices");
+  w.StartObject();
+  for(const auto& [name,value] : itemValues) {
+    key(name);
+    w.Int(world.rules().sellPrice(value));
+    }
+  w.EndObject();
+
   if(auto target = msg.FindMember("deed_target"); target!=msg.MemberEnd() && target->value.IsObject()) {
     const auto preview = NpcSteal::preview(world,target->value);
     w.Key("deed_target");

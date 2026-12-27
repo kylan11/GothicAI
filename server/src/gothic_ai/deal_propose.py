@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Collection
 from typing import TYPE_CHECKING, Any
 
 from .contracts import Give, Reward, Task, carried, parse_kills, parse_teach, split
-from .deal_items import APPRAISE_TOOL, DealItemLookup, appraise_deal, format_appraisal, parse_items
+from .deal_items import (
+    APPRAISE_TOOL,
+    DealItemLookup,
+    appraise_deal,
+    format_appraisal,
+    parse_items,
+    trade_request,
+)
 from .deal_models import (
     ENDED,
     LIE_KINDS,
@@ -44,6 +52,7 @@ from .deal_tools import (
     _parse_npc_later,
     _parse_xp,
     _tool_for_currency,
+    local_proposal,
 )
 from .game import GameError
 from .gamedata import session_language
@@ -66,10 +75,35 @@ log = logging.getLogger("gothic_ai.deals")
 class DealProposeMixin:
     """Proposal, validation, knowledge lookup, and item-resolution methods for ``Deals``."""
 
+    def question_context(self, npc: str, question: str) -> str | None:
+        conv = self.dialogue.conversations.get(npc)
+        trading = trade_request(question)
+        if not trading and not (conv and conv.trade_goods):
+            return None
+        words = re.findall(r"\w+", question.casefold())
+        items = {
+            symbol for start in range(len(words)) for size in range(1, min(5, len(words) - start) + 1)
+            if (symbol := self.trade_names.get("".join(words[start:start + size])))
+        }
+        if conv:
+            if trading:
+                conv.trade_goods.update(items)
+            items.update(conv.trade_goods.intersection(self.item_labels))
+        if not items:
+            return None
+        catalogue = ", ".join(f"{self.item_labels[i]} ({i})" for i in sorted(items)[:8])
+        context = f"Item IDs for appraisal and trade (ownership unknown): {catalogue}."
+        if trading:
+            context += (
+                " When agreeing to buy or sell, call propose_deal now, even if you already quoted a price. "
+                "Do not ask for verbal confirmation. The hero decides in the trade window."
+            )
+        return context
+
     @property
     def all_tools(self) -> tuple[Tool, ...]:
-        if self.gates is not None:
-            # The offered schema depends on whether this npc is at its gate post.
+        if self.gates is not None or self.dialogue.llm.name == "local":
+            # Use this turn's schema for gate posts and local item sales.
             return (APPRAISE_TOOL, WITHDRAW_TOOL)
         tool = NO_GATES_TOOL if self.cover and self.crimes is not None else NO_COVER_NO_GATES_TOOL
         if self.parley is None:
@@ -77,6 +111,13 @@ class DealProposeMixin:
         if self.bounty is None:
             tool = _NO_SECRET_TOOLS[tool.description]
         return (tool, APPRAISE_TOOL, WITHDRAW_TOOL)
+
+    def _item_trade(self, npc: str) -> bool:
+        conv = self.dialogue.conversations.get(npc)
+        return bool(
+            conv and conv.trade_goods and conv.trigger and conv.trigger.role == "user"
+            and trade_request(conv.trigger.content)
+        )
 
     def tools(self, npc: str) -> list[Tool]:
         if not self._active_sync():
@@ -92,6 +133,8 @@ class DealProposeMixin:
         if self.bounty is None:
             tool = _NO_SECRET_TOOLS[tool.description]
         tool = _tool_for_currency(tool, active_currency_item())
+        if self.dialogue.llm.name == "local":
+            tool = local_proposal(tool, trade_only=self._item_trade(npc))
         return [tool, APPRAISE_TOOL, WITHDRAW_TOOL] if npc.upper() in self.open else [tool, APPRAISE_TOOL]
 
     async def handle(
@@ -106,6 +149,12 @@ class DealProposeMixin:
             outcome = await appraise_deal(self.link, call.arguments, self.item_labels)
             if not self._valid(token):
                 return ToolOutcome("Rejected: world changed.", "rejected")
+            if outcome.status == "read":
+                return ToolOutcome(
+                    outcome.output + "\nA quote alone opens no window. If willing to trade, call "
+                    "propose_deal now with the actual price and goods. Only the hero can confirm.",
+                    "read",
+                )
             return outcome
         if call.name == PROPOSE_DEAL:
             return await self.propose(
@@ -324,7 +373,25 @@ class DealProposeMixin:
                 for debt in repay:
                     give = debt.give
                     payment[give.item] = payment.get(give.item, 0) + give.count
-                deal.appraisal = format_appraisal(wares, payment, things, lookup.values, self.item_labels)
+                deal.appraisal = format_appraisal(
+                    wares, payment, things, lookup.values, lookup.sell_prices, self.item_labels
+                )
+            currency = active_currency_item()
+            # For immediate barter, subtract the NPC's wares before calculating change.
+            cash = wares.get(currency, 0) - wanted.get(currency, 0)
+            buying = wanted.keys() - {currency}
+            selling = wares.keys() - {currency}
+            if cash > 0 and buying and not any(given[2:]):
+                if not buying <= lookup.sell_prices.keys() or not selling <= lookup.values.keys():
+                    return ToolOutcome("Rejected: cannot verify the price of all goods.", "rejected")
+                price = sum(lookup.sell_prices[i] * wanted[i] for i in buying)
+                price = max(0, price - sum(lookup.values[i] * wares[i] for i in selling))
+                if cash > price:
+                    return ToolOutcome(
+                        f"Rejected: these goods sell for at most {price} gold after deducting your wares. "
+                        "No exchange occurred. Offer the sale price or less.", "rejected"
+                    )
+                deal.purchase_gold = cash
             if why := self.purse.error(deal, self.debts.values(), hero_words):
                 return ToolOutcome(why, "rejected")
             if current is not None and current.same(deal):
@@ -666,6 +733,7 @@ class DealProposeMixin:
             return DealItemLookup(
                 names={i: str(names.get(i) or i) for i in known},
                 values=state.get("item_values", {}),
+                sell_prices=state.get("item_sell_prices", {}),
                 swaps=swaps,
                 day=int(state.get("day", 0)),
             ), ""

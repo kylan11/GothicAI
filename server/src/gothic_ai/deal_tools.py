@@ -100,9 +100,8 @@ PROPOSE_TOOL = Tool(
     + _TRUCE_DESCRIPTION
     + _GATE_DESCRIPTION
     + _SECRET_DESCRIPTION
-    + "Agree on the terms in conversation first, then make the offer and tell the hero what you "
-    "are offering in the game's language. Use empty lists, zero numbers and empty strings for "
-    "unused terms as specified below.",
+    + "Open the offer window when quoting terms you would accept. The hero can still haggle. "
+    "Use empty lists, zero numbers and empty strings for unused required terms.",
     {
         "type": "object",
         "properties": {
@@ -296,6 +295,25 @@ WITHDRAW_TOOL = Tool(
     "Withdraw your offer if you change your mind or the conversation moves on.",
     {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
 )
+
+
+def local_proposal(tool: Tool, *, trade_only: bool = False) -> Tool:
+    # Empty XML arguments can swallow subsequent parameters on local tool parsers.
+    required = ["npc_gives", "hero_gives"]
+    if trade_only:
+        properties = {name: tool.parameters["properties"][name] for name in required}
+        return Tool(
+            tool.name,
+            "Open the window for an immediate exchange. Use the item IDs and counts. "
+            "Pay at most the appraised resale total. The hero confirms in the window.",
+            {**tool.parameters, "properties": properties, "required": required},
+        )
+    return Tool(
+        tool.name,
+        "Open the trade window now. For ordinary trade send only npc_gives and hero_gives. "
+        "Omit every unused optional term. " + tool.description,
+        {**tool.parameters, "required": required},
+    )
 
 
 def _tool_for_currency(tool: Tool, currency: str) -> Tool:

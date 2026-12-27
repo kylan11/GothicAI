@@ -392,7 +392,8 @@ class StoryStateCmd(_Command):
     present in the world, including far NPCs), "distance": cm from `near`, alive or dead, and "seen":
     `near` sees it now (v12), if given}}, "knows": {dialog: bool} (the hero has heard it), "symbols": {name:
     "npc" | "item" | "info" | "var" | "const" | "func" | "other"} (unknown names are left out), "items":
-    {instance: name in the game}, "item_values": {instance: gold per unit} (v67), "dialog": bool,
+    {instance: name in the game}, "item_values": {instance: gold per unit} (v67),
+    "item_sell_prices": {instance: gold when the hero sells one unit} (v70), "dialog": bool,
     "cutscene": bool, "day", "hour", "minute": the game time}."""
 
     type: Literal["story_state"] = "story_state"

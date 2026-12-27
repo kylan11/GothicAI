@@ -56,6 +56,7 @@ from .deal_items import DealItemLookup as DealItemLookup
 from .deal_items import appraise_deal as appraise_deal
 from .deal_items import format_appraisal as format_appraisal
 from .deal_items import parse_items as parse_items
+from .deal_items import trade_names
 from .deal_models import ENDED as ENDED
 from .deal_models import LIE_KINDS as LIE_KINDS
 from .deal_models import MAX_DAYS as MAX_DAYS
@@ -178,6 +179,7 @@ class Deals(DealProposeMixin, DealAcceptMixin, DealDebtsMixin):
         self.journal = journal or dialogue.journal
         self.names = names  # an npc's name -> its symbol, for whom a task is to kill (the character cards)
         self.item_labels = item_labels or {}
+        self.trade_names = trade_names(self.item_labels)
         self.things = things  # an npc -> the item ids of its story (StoryGraph.things_of), for a guessed id
         self.crimes = crimes
         self.cover = cover

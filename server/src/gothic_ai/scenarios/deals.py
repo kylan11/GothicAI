@@ -423,7 +423,7 @@ async def xardas_money(
     npc: str = "NONE_100_XARDAS",
     *, live: LiveCase | None = None,
 ) -> dict[str, str]:
-    """Given gifts and a loan exercise transfers, debt terms and Xardas's purse limit."""
+    """A purchase, gifts and a loan exercise transfers and Xardas's purse limit."""
     off = model_off(dialogue) if live is None else None
     results: dict[str, str] = {}
 
@@ -527,6 +527,35 @@ async def xardas_money(
                 "hero_later": [{"item": GOLD, "count": loan, "days": 3}] if loan else [],
             },
         )
+
+    root = "ITPL_STRENGTH_HERB_01"
+    catalogue = await link.story_state(items=[root])
+    price = catalogue.get("item_sell_prices", {}).get(root, 0)
+    check("resale", 0 < price < catalogue.get("item_values", {}).get(root, 0), price)
+    if price <= 0:
+        return _logged(results)
+    await link.story_effect(npc, [{"do": "give", "item": root, "count": 1}])
+    count_root = ["call", "NPC_HASITEMS", hero, ["sym", root]]
+    before, held = await gold(), await link.evaluate(count_root)
+    sale = offer(price)
+    sale.arguments["hero_gives"] = [{"item": root, "count": 1}]
+    off.given("Xardas offers the native sale price", who=npc, when="Dragonroot", calls=[sale])
+    off.silent("Xardas waits for acceptance", who=npc, when="Dragonroot")
+    off.silent("Xardas settles the purchase", who=npc, when="the deal is complete")
+    await link.debug("type", text=f"{name}, I want to sell this Dragonroot.")
+    if not await _until(lambda: npc in deals.open, 20):
+        check("sale", False, "no offer")
+        return _logged(results)
+    deal = deals.open[npc]
+    await asyncio.sleep(1.2)
+    check("pending", bool(await link.deal_window()) and await gold() == before
+          and await link.evaluate(count_root) == held and held > 0)
+    pressed = await link.press_deal()
+    accepted = await _until(lambda: deal.state == "done", 20)
+    after = await gold()
+    check("sale", pressed == "sent" and accepted and after == before + price
+          and await link.evaluate(count_root) == held - 1, f"gold {before} -> {after}")
+    await asyncio.sleep(2)
 
     for cue, amount, loan, reason in (
         ("немного золота", 30, 0, "дано: Ксардас предлагает подарок 30 золотых"),

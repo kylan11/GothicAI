@@ -58,11 +58,39 @@ def test_meaningful_first_words_are_not_pure_sounds(text):
         '"arguments": {}',
         "call_id=abc",
         "<tool_call>",
+        "<parameter=npc_gives>",
+        "</parameter>",
+        "ITFO_MILK",
         '{"name": "unknown"}',
     ],
 )
 def test_tool_leak_recognizes_names_and_call_syntax(text):
     assert tool_leak(text, {"give_item", "set_intent", "give_quest"})
+
+
+@pytest.mark.parametrize("chunk", [1, 4, 1024])
+@pytest.mark.parametrize("xml", [
+    '<tool_call>\n<function=chest>\n<parameter=put>\n[{"count": 40}]\n'
+    '</parameter>\n</function>\n</tool_call>',
+    "<parameter=item>\nITPL_HEALTH_HERB_02\n</parameter>",
+    "<parameter=a><parameter=b>nested</parameter>still hidden</parameter>",
+    "<propose_deal><hero_gives>[broken array</hero_gives><lead>[angry]</lead></propose_deal>",
+    "<FUNCTION=take_item>\nSecret words.\n[flash] More words.\n</FUNCTION>",
+])
+def test_streamed_tool_blocks_never_become_words_or_gestures(chunk, xml):
+    tags = MoodTags()
+    text = "Keep it." + xml + "Come back."
+    pieces = [p for i in range(0, len(text), chunk) for p in tags.feed(text[i:i + chunk])]
+    assert to_game_text("".join(pieces + tags.flush())) == "Keep it. Come back."
+    assert first_words(xml) == ("", None)
+
+
+def test_truncated_tool_blocks_end_with_the_step():
+    tags = MoodTags()
+    assert "".join(tags.feed("Wait.<parameter=item>Do not read.\n[angry]")).strip() == "Wait."
+    assert not tags.feed("ITPL_STRENGTH_HERB_01</para")
+    assert not tags.flush()
+    assert tags.feed("Come back.") == ["Come back."]
 
 
 @pytest.mark.parametrize(

@@ -76,7 +76,7 @@ TOOLS = [
     ),
     Tool(
         TAKE_ITEM, "After speaking, approach a visible item on the ground and pick it up. "
-        "For example, the hero may have dropped something at your feet.",
+        "Never pick up goods for sale or appraisal. The hero keeps them until a deal is accepted.",
         _object({"item": {"type": "string", "description": "Visible ground item ID, such as ITPL_BEET"}}),
     ),
     Tool(

@@ -16,6 +16,7 @@
 
 #include <Tempest/Vec>
 #include <array>
+#include <cmath>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -184,6 +185,9 @@ class GameRules {
     virtual void tick(uint64_t /*dt*/) {}
     virtual int  npcDamDiveTime() = 0;
     virtual float tradeValueMultiplier() const = 0;
+    int32_t sellPrice(int32_t value) const {
+      return int32_t(std::ceil(tradeValueMultiplier()*float(value)));
+      }
     virtual float tradeBuyMultiplier() const { return 1.0f; }
     virtual BodyState schemeToBodystate(std::string_view scheme) = 0;
     virtual int  playerHotKeyScreenMap(Npc& player) = 0;

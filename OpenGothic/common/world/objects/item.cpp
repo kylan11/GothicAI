@@ -514,7 +514,7 @@ int32_t Item::buyCost() const {
   }
 
 int32_t Item::sellCost() const {
-  return int32_t(std::ceil(world.rules().tradeValueMultiplier()*float(cost())));
+  return world.rules().sellPrice(cost());
   }
 
 bool Item::checkCond(const Npc &other) const {

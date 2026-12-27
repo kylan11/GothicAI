@@ -1,5 +1,6 @@
 """Item quantities and script prices for a negotiated deal."""
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -9,6 +10,7 @@ from .game import GameError, GameLink
 from .gamedata import script_symbol
 from .llm import Tool
 from .turn import ToolOutcome
+from .worldpack import active_currency_item
 
 ITEM_LIST = {
     "type": "array",
@@ -26,8 +28,8 @@ ITEM_LIST = {
 APPRAISE_TOOL = Tool(
     "appraise_deal",
     "Check game prices before bargaining, including for items offered by the hero. List items and "
-    "quantities for each side to get unit prices and totals in gold. You can appraise an item "
-    "regardless of who owns it.",
+    "quantities for each side. The hero's goods use resale prices. Appraisal never moves items. "
+    "Have the hero keep the goods in their inventory, even when you cannot see them.",
     {
         "type": "object",
         "properties": {
@@ -38,6 +40,30 @@ APPRAISE_TOOL = Tool(
         "additionalProperties": False,
     },
 )
+
+
+_TRADE_REQUEST = re.compile(
+    r"\b(?:sell(?:ing)?|buy(?:ing)?|trade|barter|haggle|appraise|pay|price|worth|how much|"
+    r"make (?:me )?an offer|what (?:will|would|can) you give me)\b", re.I
+)
+
+
+def trade_request(text: str) -> bool:
+    return bool(_TRADE_REQUEST.search(text))
+
+
+def trade_names(labels: Mapping[str, str]) -> dict[str, str]:
+    """Only unambiguous display names identify an item. Spacing may vary in a transcript."""
+    names: dict[str, str] = {}
+    currency = active_currency_item()
+    for symbol, label in labels.items():
+        if symbol == currency:
+            continue
+        for part in label.split(" — "):
+            key = "".join(re.findall(r"\w+", part.casefold()))
+            if len(key) >= 3 and names.setdefault(key, symbol) != symbol:
+                names[key] = ""
+    return names
 
 
 def parse_items(raw: Any) -> tuple[dict[str, int] | None, str]:
@@ -77,13 +103,16 @@ async def appraise_deal(
     if not (npc or hero):
         return ToolOutcome("Specify at least one item to appraise.", "rejected")
 
-    items = sorted((npc.keys() | hero.keys()) - {GOLD})
+    items = sorted((npc.keys() | hero.keys()) - {active_currency_item()})
     try:
         state = await link.story_state(items=items) if items else {}
     except (GameError, TimeoutError) as err:
         return ToolOutcome(f"Could not retrieve game prices ({err}).", "rejected")
 
-    appraisal = format_appraisal(npc, hero, state.get("items", {}), state.get("item_values", {}), labels)
+    appraisal = format_appraisal(
+        npc, hero, state.get("items", {}), state.get("item_values", {}),
+        state.get("item_sell_prices", {}), labels,
+    )
     return ToolOutcome(appraisal, "read")
 
 
@@ -91,6 +120,7 @@ async def appraise_deal(
 class DealItemLookup:
     names: dict[str, str]
     values: dict[str, int]
+    sell_prices: dict[str, int]
     swaps: dict[str, str]
     day: int
 
@@ -100,22 +130,23 @@ def format_appraisal(
     hero: dict[str, int],
     names: dict[str, str],
     values: dict[str, int],
+    sell_prices: dict[str, int],
     labels: Mapping[str, str] | None = None,
 ) -> str:
     lines = []
-    for side, quantities in (("From you", npc), ("From the hero", hero)):
+    for side, quantities, prices in (("From you", npc, values), ("From the hero", hero, sell_prices)):
         if not quantities:
             continue
         terms = []
         total = 0
         complete = True
         for item, count in quantities.items():
-            if item == GOLD:
+            if item == active_currency_item():
                 terms.append(gold_text(count, "en"))
                 total += count
                 continue
             name = (labels or {}).get(script_symbol(item)) or names.get(item) or item
-            value = values.get(item)
+            value = prices.get(item)
             if type(value) is not int:
                 terms.append(f"{name} ×{count} (unknown price)")
                 complete = False

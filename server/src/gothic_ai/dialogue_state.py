@@ -19,6 +19,7 @@ from .dialogue_text import (
     MoodTags,
     SentenceSplitter,
     SpeechPiece,
+    clean_tool_text,
     strip_said,
     to_game_text,
     tool_leak,
@@ -51,6 +52,7 @@ class Conversation:
     earlier_lines: list[str] = field(default_factory=list)
     actions: set[asyncio.Task[None]] = field(default_factory=set)
     new_meeting: bool = True  # the next reply starts a new meeting (noted in memory)
+    trade_goods: set[str] = field(default_factory=set)  # appraised or offered by the hero this meeting
     compacting: asyncio.Task[None] | None = None
     # lines waiting for their audio, sent to the game strictly in order (with tts)
     voice: asyncio.Queue[QueuedLine] | None = None
@@ -82,7 +84,12 @@ class Conversation:
             msgs.append(
                 Message("developer", f"[Что ты помнишь о прежних встречах с героем: {self.memory.summary}]")
             )
-        msgs.extend(e.message() for e in self.memory.entries)
+        for entry in self.memory.entries:
+            if entry.role == "assistant" and "<" in entry.content:
+                if words := clean_tool_text(entry.content):
+                    msgs.append(Message(entry.role, words))
+            else:
+                msgs.append(entry.message())
         return msgs
 
     def tasks(self) -> list[asyncio.Task[None]]:

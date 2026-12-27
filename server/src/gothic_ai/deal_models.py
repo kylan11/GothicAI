@@ -248,7 +248,8 @@ class Deal:
     truce: int | None = None  # agreed game hours, only bandits (parley.py)
     let_pass: bool = False
     secret: str = ""
-    appraisal: str = ""  # base prices of the items changing hands now, for the NPC
+    appraisal: str = ""
+    purchase_gold: int = 0  # immediate payment for goods at or below their resale price
 
     item_labels: Mapping[str, str] = field(default_factory=dict, repr=False)
 

@@ -14,7 +14,6 @@ from .base import ChunkCallback, TtsError, Voice, WordsCallback
 _END = re.compile(r'(?<=[.!?…])\s+(?=[A-ZА-ЯЁĄĆĘŁŃÓŚŹŻ"“])')
 _RATE = 48000
 _FRAME = _RATE // 100 * 2  # 10 ms of PCM16
-_PAUSE_FRAMES = {"PC_FIGHTER_NW_VOR_DJG@original": 26, "PC_PSIONIC@original": 49}
 
 
 async def _speech(chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
@@ -80,7 +79,7 @@ class LocalVoxCPM:
         size = 0
         # Xardas already pauses naturally when given both sentences together.
         sentences = [text.strip()] if voice.id == "NONE_100_XARDAS@original" else _END.split(text.strip())
-        for sentence in sentences:
+        for index, sentence in enumerate(sentences):
             body["input"] = prefix + sentence
             try:
                 async with self.http.stream("POST", "/v1/audio/speech", json=body) as response:
@@ -90,14 +89,9 @@ class LocalVoxCPM:
                         size += len(pcm)
             except httpx.HTTPError as err:
                 raise TtsError(str(err)) from err
-            # The dialogue server may already have split this turn into separate requests.
-            if sentence.endswith(("...", "…")):
-                pause = 48
-            elif sentence.endswith((".", "!", "?")):
-                pause = _PAUSE_FRAMES.get(voice.id, 32)
-            else:
-                pause = 10 if sentence.endswith((",", ":", ";", "—")) else 0
-            if pause:
+            # The game already leaves a breath between separate lines.
+            if index + 1 < len(sentences):
+                pause = 28 if sentence.endswith(("...", "…")) else 17
                 await on_chunk(bytes(pause * _FRAME))
                 size += pause * _FRAME
         return size / (2 * self.rate)

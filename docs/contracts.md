@@ -14,15 +14,19 @@ It's a stock over and above the stuff NPC; the given is subtracted from the fact
 To remove the NPC stash, remove its entry from the table. Checks — `tests/test_contracts.py`;
 mechanism of transfer of things common to transactions and awards of orders.
 
-`purse` in the same file, you set the limits of money NPC; xardas `gift: 50`, `loan: 200`, `asked: true`.
-[purse.py](../server/src/gothic_ai/purse.py) check them in `propose_deal` before the window is shown: first request
-about money in the words of the hero of the current meeting, then gifts and debt. The request code searches for the basics of the words about money and loan ("gold", "loan", "in debt") and the named amount ("200", "two hundred,"hundreds"); " the y reads like "an"and because speech recognition confuses them. For the whole branch, Xardas can give
-more 50 factually golden `deal`: gold now and in `npc_later` minus the hero's gold now and later,
-but not less than zero for each transaction. The hero's things don't cover the gift. Unpaid debt, including
-the loan is not overdue, and the loan cannot be extended 200;  `repay` returns in the same transaction
-deductible. Awards for completed orders are not subject to these restrictions. Give money,
-the model is determined by character, the code only holds the limits. To remove them, delete the NPC record from the `purse`;
-NPC without recording works as before. The checks are `tests/test_purse.py` and e2e `xardas_money`.
+Keep goods in your inventory when you negotiate. An NPC can appraise them without picking them up.
+When the offer window appears, press **Y** to exchange the goods and gold together or **N** to decline.
+If the NPC only mentions a price, no exchange has taken place.
+
+For an immediate purchase, [the server](../server/src/gothic_ai/deal_propose.py) adds up the game's
+per-unit sale prices and subtracts the listed value of any goods the NPC supplies. The NPC may offer
+up to that balance in gold. If a price is missing, the server rejects the purchase. The chronicle
+records the net payment as `purchase_gold`. Contracts with additional terms keep their own rules.
+
+The `purse` entry in `gamedata/stash.json` limits gifts and outstanding loans. Xardas can give the hero
+50 gold across a save branch and lend up to 200 gold at a time. He waits for the hero to ask.
+[The check](../server/src/gothic_ai/purse.py) excludes purchases and completed quest rewards.
+The `xardas_money` scenario checks a purchase, a gift, a loan and a rejected second gift.
 
 ## The author's decisions (2026-10-13)
 

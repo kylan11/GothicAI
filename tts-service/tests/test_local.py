@@ -56,9 +56,10 @@ async def test_local_voice_and_sentence_boundaries(tmp_path):
         assert all(req["reference_text"] == "The original." for req in seen)
         assert all(req["options"]["ultimate_clone"] for req in seen)
         assert all(req["stream_format"] == "audio" for req in seen)
-        expected = 3 * quiet + loud + 12 * quiet + loud + 5 * quiet + 32 * quiet
-        assert b"".join(chunks) == expected * 2
-        assert result.audio_s == pytest.approx(len(expected) * 2 / 96000)
+        sentence = 3 * quiet + loud + 12 * quiet + loud + 5 * quiet
+        expected = sentence + 17 * quiet + sentence
+        assert b"".join(chunks) == expected
+        assert result.audio_s == pytest.approx(len(expected) / 96000)
     finally:
         await synth.aclose()
 
@@ -81,8 +82,8 @@ async def test_local_voice_design_and_silence():
     await local.aclose()
 
 
-@pytest.mark.parametrize(("cid", "pause"), [("PC_FIGHTER_NW_VOR_DJG", 26), ("PC_PSIONIC", 49)])
-async def test_pauses_survive_separate_dialogue_requests(cid, pause):
+@pytest.mark.parametrize("cid", ["PC_FIGHTER_NW_VOR_DJG", "PC_PSIONIC", "NONE_100_XARDAS"])
+async def test_pauses_only_between_synthesized_sentences(cid):
     async def request(req):
         return httpx.Response(200, content=b"\x00\x10" * 480)
 
@@ -99,7 +100,9 @@ async def test_pauses_survive_separate_dialogue_requests(cid, pause):
         chunks.clear()
         await provider.synthesize("Wait.", voice, collect)
         await provider.synthesize("Look!", voice, collect)
-        assert b"".join(chunks) == together == (b"\x00\x10" * 480 + bytes(pause * 960)) * 2
+        phrase = b"\x00\x10" * 480
+        assert b"".join(chunks) == phrase * 2
+        assert together == (phrase if cid == "NONE_100_XARDAS" else phrase + bytes(17 * 960) + phrase)
     finally:
         await provider.aclose()
 

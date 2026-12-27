@@ -210,8 +210,31 @@ async def test_old_excess_debt_allows_trade_and_repayment_but_no_new_loan(purse)
     assert out.status == "rejected" and out.output == LOAN.format(owed=250, after=260)
 
 
+async def test_dragonroot_purchase_requires_acceptance_and_preserves_gift_limit(purse):
+    root = "ITPL_STRENGTH_HERB_01"
+    purse.fake.symbols[root] = "item"
+    purse.fake.item_names[root] = "Dragonroot"
+    purse.fake.item_values[root] = 500
+    purse.fake.item_sell_prices[root] = 75
+    purse.fake.hero_items[root] = 1
+    goods = [{"item": root, "count": 1}]
+    for amount in (500, 100):
+        out = await offer(purse, amount, hero_gives=goods, hero_words=())
+        assert out.status == "rejected" and "75 gold" in out.output
+        assert XARDAS not in purse.deals.open
+    out = await offer(purse, 75, hero_gives=goods, hero_words=())
+    assert out.status == "accepted", out.output
+    assert purse.fake.hero_items == {root: 1}
+    await accept(purse)
+    assert purse.fake.hero_items.get(root, 0) == 0
+    assert purse.fake.hero_items[GOLD] == 75
+    purse.deals.reload()
+    assert (await offer(purse, 51)).status == "rejected"
+    assert (await offer(purse, 50)).status == "accepted"
+
+
 @pytest.mark.parametrize("hero_gives", [gold(50), [{"item": POTION, "count": 1}]])
-async def test_only_gold_paid_now_covers_gift(purse, hero_gives):
+async def test_goods_without_a_verified_sale_price_do_not_cover_gifts(purse, hero_gives):
     purse.fake.hero_items[GOLD] = 50
     out = await offer(purse, 100, hero_gives=hero_gives)
     if hero_gives[0]["item"] == GOLD:
@@ -221,7 +244,27 @@ async def test_only_gold_paid_now_covers_gift(purse, hero_gives):
         out = await offer(purse, 1)
         assert out.status == "rejected" and out.output == GIFT.format(left=0)
     else:
-        assert out.status == "rejected" and out.output == GIFT.format(left=50)
+        assert out.status == "rejected" and "cannot verify" in out.output
+
+
+async def test_change_accounts_for_both_sides_of_barter(purse):
+    sword = "ITMW_SWORD"
+    fake = purse.fake
+    fake.symbols[sword], fake.item_names[sword] = "item", "Sword"
+    fake.item_values = {POTION: 40, sword: 400}
+    fake.item_sell_prices = {sword: 60}
+    fake.hero_items = {sword: 1, GOLD: 5}
+    terms = {"hero_gives": [*gold(5), {"item": sword, "count": 1}]}
+    conv = purse.dialogue.conversations[XARDAS]
+    conv.trade_goods.add(sword)
+    for payment in (26, 25):
+        terms["npc_gives"] = [*gold(payment), {"item": POTION, "count": 1}]
+        out = await purse.deals.propose(XARDAS, "Xardas", terms, purse.deals.link.snapshots[XARDAS])
+        assert out.status == ("accepted" if payment == 25 else "rejected"), out.output
+    await accept(purse)
+    assert fake.hero_items[GOLD] == 25 and fake.hero_items[POTION] == 1
+    assert not fake.hero_items.get(sword) and not conv.trade_goods
+    assert (await offer(purse, 50)).status == "accepted"
 
 
 @pytest.mark.parametrize("amount", [50, 51])
@@ -307,6 +350,31 @@ async def test_reward_gold_is_unlimited_and_needs_no_request(purse):
     assert len(purse.chronicle.facts("contract_paid")) == 1
     out = await offer(purse, 1)
     assert out.status == "rejected" and out.output == GIFT.format(left=0)
+
+
+async def test_lobart_buys_a_mixed_stack_at_the_active_sale_prices(purse):
+    wheat, milk = "ITPL_WHEAT", "ITFO_MILK"
+    fake = purse.fake
+    fake.npc_items[LOBART] = {GOLD: 100}
+    fake.symbols.update({milk: "item", wheat: "item"})
+    fake.item_names.update({milk: "Milk", wheat: "Wheat"})
+    fake.item_values = {milk: 30, wheat: 12}
+    fake.item_sell_prices = {milk: 8, wheat: 3}
+    fake.hero_items = {wheat: 4, milk: 1}
+    raw = fake.snapshot(LOBART)
+    raw["npc"]["inventory"] = [{"item": GOLD, "name": "Gold", "count": 100, "equipped": False}]
+    snap = Snapshot.model_validate(raw)
+    goods = [{"item": wheat, "count": 3}, {"item": milk, "count": 1}]
+    for price in (18, 17):
+        args = {"npc_gives": gold(price), "hero_gives": goods}
+        out = await purse.deals.propose(LOBART, "Lobart", args, snap)
+        assert out.status == ("accepted" if price == 17 else "rejected"), out.output
+        assert fake.hero_items == {wheat: 4, milk: 1}
+    deal = purse.deals.open[LOBART]
+    await purse.deals.accept(deal.id, deal.version)
+    await purse.deals.accept(deal.id, deal.version)
+    assert fake.hero_items[GOLD] == 17 and fake.npc_items[LOBART][GOLD] == 83
+    assert fake.hero_items[wheat] == 1 and not fake.hero_items.get(milk)
 
 
 async def test_npc_without_purse_keeps_unrestricted_gold_deals(purse):
