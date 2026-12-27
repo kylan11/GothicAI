@@ -54,6 +54,13 @@ def test_the_built_in_people_hold_together():
     assert pack.with_overlays([]).people == pack.people
 
 
+def test_built_in_backgrounds_cover_cards_and_story_variants():
+    pack = WorldPack.default()
+    assert all(npc == npc.upper() and bio.strip() for npc, bio in pack.biographies.items())
+    variants = {npc for group in pack.people.values() for npc in group}
+    assert set(pack.cards) | variants <= pack.biographies.keys()
+
+
 def test_a_base_imported_earlier_has_the_people_too(tmp_path):
     (tmp_path / "ai").mkdir()
     (tmp_path / "ai" / "world.json").write_text("{}")
@@ -297,7 +304,8 @@ def _shared_mod(tmp_path):
     card = dict(name="Стражник", ru="Ты — стражник.", en="A guard.", greed=1, honesty=5, courage=4, talk=2,
                 pushy=2, strangers=2)
     (tmp_path / "ai" / "characters.json").write_text(json.dumps({"version": 1, "cards": {
-        "WATCHMAN": {"npc": "WATCHMAN", **card}, "CAPTAIN": {"npc": "CAPTAIN", **card},
+        "WATCHMAN": {"npc": "WATCHMAN", **card, "biography": "You keep watch."},
+        "CAPTAIN": {"npc": "CAPTAIN", **card},
         "WATCH:GUARD_WEST": {"npc": "WATCH:GUARD_WEST", **card, "en": "His own card."},
     }}))
     (tmp_path / "ai" / "voices.json").write_text(json.dumps({"npc_profiles": {"WATCHMAN": "A hoarse guard"}}))
@@ -312,6 +320,7 @@ def test_residents_of_one_persona_share_the_card_but_not_the_memory(tmp_path):
     for pack in (WorldPack.from_dir(root / "ai", game_id="watch"), WorldPack.default().with_overlays([root])):
         assert pack.cards[EAST].en == "A guard." and pack.cards[EAST].npc == EAST
         assert pack.cards[WEST].en == "His own card."
+        assert pack.biographies[EAST] == "You keep watch." and WEST not in pack.biographies
         assert pack.voices[EAST] == pack.voices[WEST] == "A hoarse guard"
         assert pack.law.match_community(0, npc=EAST) == pack.law.match_community(0, npc="CAPTAIN") == "town"
         assert "WATCH:CAPTAIN" not in pack.cards  # a persona of one keeps its name

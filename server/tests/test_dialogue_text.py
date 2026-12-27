@@ -81,6 +81,13 @@ def test_tool_leak_leaves_ordinary_words_and_name_substrings_alone(text):
     assert not tool_leak(text, {"give_item", "set_intent", "give_quest"})
 
 
+@pytest.mark.parametrize("word", ["where", "plan", "recall", "surrender", "look", "chest"])
+def test_common_tool_words_require_call_syntax(word):
+    assert not tool_leak("Look in the chest. I recall where we made our plan to surrender.", {word})
+    assert tool_leak(f"{word}(target='hero')", {word})
+    assert tool_leak(f"{word.upper()} {{}}", {word})
+
+
 def test_splitter_emits_whole_sentences_as_they_complete():
     s = SentenceSplitter(min_len=10)
     assert s.feed("Ты вернулся. Хоро") == ["Ты вернулся."]

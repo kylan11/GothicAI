@@ -380,7 +380,10 @@ class WorldPack:
             self,
             own=self,
             cards={npc: replace(card, npc=npc) for npc, card in inherit(self.cards).items()},
-            biographies=inherit(self.biographies),
+            biographies={
+                npc: bio for npc, bio in inherit(self.biographies).items()
+                if npc not in self.cards or npc in self.biographies
+            },
             voices=inherit(self.voices),
             traits=inherit(self.traits),
             habits=inherit(self.habits),
@@ -1257,6 +1260,8 @@ def _merge_characters(
             continue
         if bio := raw.get("biography"):
             biographies[symbol] = str(bio)
+        elif op != "merge" or "biography" in raw:
+            biographies.pop(symbol, None)
         if voice := raw.get("voice"):
             voices[symbol] = str(voice)
         if trait := raw.get("traits"):

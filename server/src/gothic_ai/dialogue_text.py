@@ -14,6 +14,7 @@ from .protocol import MOODS, Cue, Mood, Snapshot
 
 _MARKDOWN = re.compile(r"[*_#`~]+")
 _SPACES = re.compile(r"\s+")
+_CALL_SUFFIX = re.compile(r"\s*[({\[:=]")
 _TOOL_SYNTAX = re.compile(
     r"\b(?:functions?|protoc)\b|to\s*=\s*tools\.|[\"']arguments[\"']|\bcall_id\b|"
     r"</?tool_call\b|\{\s*[\"']name[\"']",
@@ -22,11 +23,15 @@ _TOOL_SYNTAX = re.compile(
 
 
 def tool_leak(text: str, names: Collection[str]) -> bool:
-    """Whether text contains a tool name or a call written out as speech."""
+    """Single words like 'look' and 'where' are ordinary speech without call syntax."""
     known = {name.casefold() for name in names}
-    return bool(_TOOL_SYNTAX.search(text)) or any(
-        word.casefold() in known for word in re.findall(r"\w+", text)
-    )
+    if _TOOL_SYNTAX.search(text):
+        return True
+    for match in re.finditer(r"\w+", text):
+        word = match.group().casefold()
+        if word in known and (not word.isalpha() or _CALL_SUFFIX.match(text, match.end())):
+            return True
+    return False
 
 
 def to_game_text(text: str) -> str:

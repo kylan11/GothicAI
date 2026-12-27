@@ -164,15 +164,16 @@ def biography(
     biographies: Mapping[str, str] | None = None,
     resident_fallback: str = "a local resident",
 ) -> str:
-    """Who the npc is, to it («Ты — …»): a hand-written biography, else its character card (characters.py),
-    else its name."""
-    bio_map = BIOGRAPHIES if biographies is None else biographies
-    bio = bio_map.get(npc.upper())
-    if bio is not None:
-        return bio
+    """Keep the character's background alongside the traits used for game decisions."""
+    symbol = npc.upper()
+    if card is not None and card.npc.upper() != symbol:
+        card = None
+    if biographies is None:
+        biographies = BIOGRAPHIES if card is None else {}
+    bio = biographies.get(symbol)
     if card is None:
-        return f"You are {name}, {resident_fallback}."
-    return f"{card.en or card.ru}\n{card.traits_en()}"
+        return bio or f"You are {name}, {resident_fallback}."
+    return "\n".join(filter(None, (bio, card.en or card.ru, card.traits_en())))
 
 
 def render_instructions(
@@ -230,6 +231,8 @@ class PersonaProvider:
         self._biographies: Mapping[str, str] = (
             world_pack.biographies if world_pack is not None else BIOGRAPHIES
         )
+        if cards:
+            self._biographies = {k: v for k, v in self._biographies.items() if k not in cards}
         if world_pack is not None:
             vc = world_pack.voices_config
             self._voices: Mapping[str, str] = world_pack.voices

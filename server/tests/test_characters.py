@@ -230,13 +230,14 @@ def test_a_card_in_the_persona(tmp_path):
     )
     text = render_instructions(TRADER, "Маттео", [], card)
     assert card.en in text and "greed 5/5" in text and "a resident of Khorinis" not in text
-    # a hand-written biography goes first
-    assert "necromancer" in render_instructions(XARDAS, "Ксардас", [], card)
+    text = render_instructions(XARDAS, "Ксардас", [], card)
+    assert "necromancer" in text and card.en not in text
 
     personas = PersonaProvider(None, {TRADER: card})
     p = personas.get(TRADER, "Маттео")
     assert p.traits == "A proud, tight-fisted market trader." and card.en in p.instructions
-    assert "a resident of Khorinis" in personas.get(LOBART, "Лобарт").instructions  # no card
+    assert "a resident of Khorinis" in personas.get("UNKNOWN", "Лобарт").instructions
+    assert "a resident of Khorinis" not in personas.get(LOBART, "Лобарт").instructions
 
 
 def test_the_voices_command_prints_the_tts_voices(capsys):

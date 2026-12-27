@@ -638,6 +638,20 @@ async def test_amending_refreshes_automatic_tools_and_continues_only_when_accept
         await link_cm.__aexit__(None, None, None)
 
 
+async def test_english_tool_words_survive_in_streamed_speech():
+    fake = FakeGame()
+    line = "Look around. I recall where we met. We had no plan, no food worth mentioning."
+    async with connected(fake) as link:
+        llm = FakeBackend(line + " where(target=hero)", chunk=2, delay=0)
+        dm = DialogueManager(link, llm, PersonaProvider(None))
+        conv = dm.open(XARDAS, "Xardas")
+        tools = [Tool(word, "Action") for word in ("where", "plan", "recall", "look")]
+        await dm._turn(conv, Message("user", "Remember?"), "player", tools=tools)
+        await _until(lambda: fake.statuses[-1:] == ["idle"])
+    assert " ".join(fake.said) == line
+    assert conv.history[-1].content.strip() == line
+
+
 @pytest.mark.parametrize(
     "leak", ["give_item?", "set_intent?", "give_quest?", "turn_signal?", "functions.give_quest({...})"]
 )

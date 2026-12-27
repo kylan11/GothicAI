@@ -312,6 +312,20 @@ def test_hello_v68_protocol_fields_and_backwards_compat() -> None:
     assert msg_v67.ai_overlays == []
 
 
+def test_replacing_a_card_clears_the_previous_background(tmp_path: Path) -> None:
+    symbol = "NONE_100_XARDAS"
+    base = WorldPack.default()
+    card_file = tmp_path / "characters.json"
+    card_file.write_text(json.dumps({"cards": {symbol: {"en": "You are a baker."}}}))
+    for pack in (base.with_overlays([tmp_path]), WorldPack.from_dir(tmp_path, game_id="bakery")):
+        text = PersonaProvider(None, world_pack=pack).get(symbol, "Ben").instructions
+        assert "You are a baker." in text and "necromancer" not in text
+    card_file.write_text(json.dumps({"cards": {symbol: {"_op": "merge", "talk": 1}}}))
+    assert base.with_overlays([tmp_path]).biographies[symbol] == base.biographies[symbol]
+    card_file.write_text(json.dumps({"cards": {symbol: {"_op": "merge", "biography": ""}}}))
+    assert symbol not in base.with_overlays([tmp_path]).biographies
+
+
 def test_standalone_worldpack_loader_overlay_and_zero_khorinis_leak(tmp_path: Path) -> None:
     pack_dir, overlay_dir = _make_ashvale_pack(tmp_path)
     pack = WorldPack.from_dir(pack_dir, overlays=[overlay_dir], game_id="ashvale")

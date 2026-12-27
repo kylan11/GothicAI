@@ -248,11 +248,30 @@ def test_missing_base_retries_without_breaking_cached_personas(tmp_path, monkeyp
     assert len(caplog.records) == 1
 
 
+def test_background_follows_the_script_role_and_keeps_card_traits():
+    personas = PersonaProvider(None)
+    novices = personas.get("NOV_600_PEDRO", "Pedro").instructions
+    assert "monastery" in novices.lower() and "irdorath" not in novices.lower()
+    assert "irdorath" in personas.get("NOV_600_PEDRO_DI", "Pedro").instructions.lower()
+    trader = personas.get(TRADER, "Matteo")
+    assert persona_module.BIOGRAPHIES[TRADER] in trader.instructions
+    assert personas.cards[TRADER].traits_en() in trader.instructions
+    assert "Xardas" not in trader.instructions
+    assert "axe" in personas.get("PC_FIGHTER_NW_VOR_DJG", "Gorn").instructions.lower()
+
+
+def test_character_card_without_biography():
+    card = _card("MY_TRADER", "Nils")
+    text = persona_module.biography(card.npc, card.name, card)
+    assert text == f"{card.en}\n{card.traits_en()}"
+
+
 def test_brief_labels_the_card_as_its_own(game_dir):
     cards = {TRADER: _card(TRADER, "Маттео"), BABERA: _card(BABERA, "Бабера")}
     personas = PersonaProvider(game_dir, cards)
     brief = personas.brief(TRADER, "Маттео").split("\n")
     assert brief[0] == "Character card for Маттео (“you” refers to Маттео):"
+    assert persona_module.BIOGRAPHIES[TRADER] not in brief
     assert brief[1] == cards[TRADER].en and brief[2] == cards[TRADER].traits_en()
     assert brief[3] == "Examples of Маттео's speech:"
     samples = brief[4:]
@@ -261,8 +280,7 @@ def test_brief_labels_the_card_as_its_own(game_dir):
 
     assert personas.brief(BABERA, "Бабера").startswith("Character card for Бабера (“you” refers to Бабера):")
     assert "Что нового?" not in personas.brief(BABERA, "Бабера")  # not the hero's line
-    # no card, no game: its name only; a hand-written biography goes first
-    assert PersonaProvider(None, {}).brief(VINO, "Вино").split("\n") == [
+    assert PersonaProvider(None, {}).brief("UNKNOWN", "Вино").split("\n") == [
         "Character card for Вино (“you” refers to Вино):",
         "You are Вино, a resident of Khorinis.",
     ]
