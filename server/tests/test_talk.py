@@ -535,6 +535,42 @@ async def test_a_free_npc_is_held_only_to_hand_an_item_over():
     )
 
 
+async def test_multiple_gifts_wait_for_each_handoff_before_releasing_the_npc(monkeypatch):
+    fake = FakeGame()
+    snapshot = fake.snapshot
+
+    def stocked(npc):
+        data = snapshot(npc)
+        data["npc"]["inventory"].append(
+            {"item": "ITRW_ARROW", "name": "Arrows", "count": 10, "equipped": False}
+        )
+        return data
+
+    monkeypatch.setattr(fake, "snapshot", stocked)
+    fake.slow_actions.add("give_item")
+    arrow = ToolCall("give_item", {"item": "ITRW_ARROW", "count": 10})
+    potion = ToolCall("give_item", {"item": "ITPO_HEALTH_01", "count": 1})
+    llm = FakeBackend("Take both.", delay=0, tool_calls=[arrow, potion, arrow])
+    cm, _, dialogue, _ = await _desk(fake, llm, FakeDecider(choice="keep_working"))
+    try:
+        await fake.roster(XARDAS_NEAR)
+        await fake.send(type="player_text", text="Any supplies?", focus=XARDAS)
+        await _until(lambda: XARDAS in fake.long_running)
+        first = next(m for m in fake.received if m.get("action") == "give_item")
+        assert fake.long_running.pop(XARDAS) == first["id"]
+        fake.slow_actions.clear()
+        await fake.send(type="action_result", id=first["id"], npc=XARDAS, status="done")
+        await _until(lambda: any(m["type"] == "detach" for m in fake.received))
+    finally:
+        await cm.__aexit__(None, None, None)
+
+    commands = [m for m in fake.received if m["type"] in ("attach", "action", "detach")]
+    assert [m["type"] for m in commands] == ["attach", "action", "action", "detach"]
+    assert [m["args"] for m in commands[1:3]] == [arrow.arguments, potion.arguments]
+    notes = " ".join(m.content for m in dialogue.conversations[XARDAS].history if m.role == "developer")
+    assert "Arrows ×10" in notes and "Эликсир лечения ×1" in notes
+
+
 def test_words_after_a_scene_go_to_one_of_its_npcs():
     people = roster(
         person(LOBART, "Лобарт", 9),

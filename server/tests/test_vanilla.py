@@ -384,6 +384,7 @@ async def test_the_npc_goes_to_see_and_catches_the_lie(graph):
         assert "Бандит, 40 m away and out of sight: you can go and see for yourself" in vanilla.situation(
             LOBART
         )
+        assert "If you ask for proof or withhold judgment, leave the quest open" in vanilla.situation(LOBART)
         # (expose_lie is for the turnips: the hero has none on him)
         assert {t.name for t in vanilla.tools(LOBART)} == {
             "accept_quest", "check_claim", "expose_lie", "amend_quest", "drop_quest"
@@ -1377,6 +1378,32 @@ async def test_another_quests_ending_is_not_offered_as_a_letter_assignment(caval
         assert LETTER not in vanilla.starts[CAVALORN]
         assert not any(start.dialog == KILLED for start in vanilla.starts[CAVALORN].values())
         assert "give the hero “Письмо Ватрасу”" not in vanilla.situation(CAVALORN)
+    finally:
+        await link_cm.__aexit__(None, None, None)
+
+
+@pytest.mark.parametrize("applied", [True, False])
+async def test_a_late_quest_start_is_checked_without_replaying_effects(cavalorn, monkeypatch, applied):
+    fake = FakeGame(branch="A")
+    link_cm, dialogue, chronicle, vanilla = await _cavalorn(fake, FakeBackend(delay=0), cavalorn)
+    try:
+        conv = dialogue.open(CAVALORN, "Cavalorn")
+        await vanilla.prepare(CAVALORN)
+        start = vanilla.starts[CAVALORN].pop(KILLBRAGO)
+        attempts = []
+
+        async def late(npc, effects):
+            attempts.append((npc, effects))
+            if applied:
+                fake.vars[KILLBRAGO] = 1
+            raise TimeoutError
+
+        monkeypatch.setattr(vanilla.link, "story_effect", late)
+        note, ok = await vanilla._give(start, conv)
+        assert ok is applied
+        assert attempts == [(CAVALORN, start.effects)]
+        assert len(chronicle.facts("quest_given")) == int(applied)
+        assert ("not confirmed" in note) is not applied
     finally:
         await link_cm.__aexit__(None, None, None)
 

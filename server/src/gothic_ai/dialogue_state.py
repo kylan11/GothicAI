@@ -243,6 +243,7 @@ class TurnState:
     end_requested: bool = False
     given: set[tuple[str, str]] = field(default_factory=set)  # (item, reply) handed over in this turn
     taken: set[str] = field(default_factory=set)  # things picked up off the ground in this turn
+    transfers: list[tuple[ToolCall, Snapshot | None]] = field(default_factory=list)
     sight: Sight | None = None  # the same ground items shown in this turn's situation
     relevant: Callable[[], bool] | None = None  # an event turn: is it still worth saying?
     recalled: bool = False  # recall is used once per turn

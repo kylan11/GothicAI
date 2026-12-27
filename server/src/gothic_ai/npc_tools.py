@@ -56,6 +56,7 @@ TOOLS = [
     Tool(
         SET_INTENT,
         "Change your goal, attitude or agenda only when it changes. Your body follows your intent. "
+        "guard_hero means leaving your post to follow and protect the hero. Use keep_routine to watch them. "
         "Return the entire intent, repeating unchanged fields from the situation.",
         _object({
             "goal": {"type": "string", "enum": list(GOALS), "description": "What you want to do now"},

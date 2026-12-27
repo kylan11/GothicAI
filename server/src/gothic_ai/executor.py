@@ -127,6 +127,8 @@ def check_intent(
         return None, f"Нет такой цели: {intent.goal}. Можно: {', '.join(GOALS)}."
     if intent.attitude not in ATTITUDES:
         return None, f"Нет такого отношения: {intent.attitude}. Можно: {', '.join(ATTITUDES)}."
+    if intent.goal == "guard_hero" and intent.attitude == "hostile":
+        return None, "A hostile NPC cannot protect the hero as a companion. Use keep_routine to watch them."
     if intent.goal == "seek_help" and intent.target is None:
         intent = replace(intent, target="PLAYER")
     if intent.target is not None:

@@ -484,14 +484,18 @@ bool RpgPerceptionRuntime::dispatch(World& world, Npc& self, Npc* other, Npc* vi
       return true;
 
     case PerceptionFn::AssessTalk:
-      if(self.isDown() || self.handle().aivar[6] > 0) // AIV_RefuseTalk
+      if(self.isDown() || self.isRefuseTalk())
         return true;
       if(cb.startTalk) {
         cb.startTalk(self);
         return true;
         }
-      if(const ScriptFn talk = world.rules().findFunction("ZS_TALK"); talk.isValid())
+      if(const ScriptFn talk = world.rules().findFunction("ZS_TALK"); talk.isValid()) {
+        self.clearAiQueue();
+        if(!hasBodyState(self, BS_SIT))
+          self.aiPush(AiQueue::aiStandupQuick());
         self.aiPush(AiQueue::aiStartState(talk, 0, other, nullptr, ""));
+        }
       return true;
 
     case PerceptionFn::GolemRise: {
@@ -720,14 +724,34 @@ bool RpgPerceptionRuntime::dispatch(World& world, Npc& self, Npc* other, Npc* vi
     case PerceptionFn::AssessPlayer:
     case PerceptionFn::MmAssessPlayer:
     case PerceptionFn::AssessFollowPlayer:
-    case PerceptionFn::AssessGuidePlayer:
+    case PerceptionFn::AssessGuidePlayer: {
       if(other == nullptr || self.isDown())
         return true;
-      if(world.rules().personAttitude(self, *other) == ATT_HOSTILE &&
-         distBetween(self, *other) <= float(percRangeOr(cb.rules, "assessenemy", 1000))) {
-        triggerAttack(*other, isHuman ? 14 : 4, 0);
+      if(world.rules().personAttitude(self, *other) == ATT_HOSTILE) {
+        if(distBetween(self, *other) <= float(percRangeOr(cb.rules, "assessenemy", 1000)))
+          triggerAttack(*other, isHuman ? 14 : 4, 0);
+        return true;
+        }
+      if(fn != PerceptionFn::AssessPlayer || !isHuman || !other->isPlayer() || !cb.hasImportantInfo)
+        return true;
+      const auto& rules = cb.rules ? *cb.rules : world.contentRegistry().rules();
+      if(distBetween(self, *other) > rules.crime.perceptionDistances.dialog) {
+        if(self.handle().aivar[12] != 0 && self.isInState(world.rules().findFunction("ZS_GUARD_PASSAGE")))
+          self.handle().aivar[12] = 0; // AIV_GUARDPASSAGE_STATUS, GP_NONE
+        return true;
+        }
+      if(world.isInDialog() || world.isCutsceneLock() || other->isDown() || other->isInAir() ||
+         other->interactive() || other->isAttack() || self.isTalk() || self.isAttack() ||
+         (self.target() && !self.target()->isDown()) ||
+         other->isSwim() || other->isDive() || self.isRefuseTalk() || !self.hasPerc(PERC_ASSESSTALK) ||
+         !self.canSeeNpc(*other, true))
+        return true;
+      if(cb.hasImportantInfo(self, *other)) {
+        self.handle().aivar[3] = 1; // AIV_NPCSTARTEDTALK
+        self.startDialog(*other);
         }
       return true;
+      }
 
     case PerceptionFn::AssessEnterRoom:
     case PerceptionFn::AssessPortalCollision: {

@@ -794,7 +794,7 @@ class DialogueManager(
 
     async def give(self, conv: Conversation, call: ToolCall, snap: Snapshot | None) -> tuple[str, bool]:
         """For extensions: hand an item over (give_item's checks are the caller's)."""
-        return await self._give(conv, call, snap)
+        return await self._transfer_items(conv, [(call, snap)])
 
     async def borrow_body(self, conv: Conversation, why: str) -> bool:
         """For extensions: the npc's body for a job of theirs (going somewhere); give it back with

@@ -59,6 +59,11 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 ACCEPT = "accept_quest"
+UNVERIFIED_CLAIM = (
+    "Decide whether you believe the hero before speaking. If you ask for proof or withhold judgment, "
+    "leave the quest open. Only call accept_quest if you also acknowledge completion aloud. "
+    "With full payment, offer the promised reward in your reply."
+)
 ACCEPT_NOW = (
     f"You can accept completion now. Call {ACCEPT} to pay the reward."
 )
@@ -806,6 +811,8 @@ class VanillaQuests:
                 )
             elif o.seen_true():
                 lines.append(ACCEPT_NOW)
+            elif not o.all_removed:
+                lines.append(UNVERIFIED_CLAIM)
         if checking := self.checking.get(npc):
             lines.append(
                 f"You went to check whether the hero completed “{checking.title}”. Decide based on what "
@@ -1273,7 +1280,21 @@ class VanillaQuests:
             return "", False
         try:
             await self.link.story_effect(start.npc, start.effects)
-        except (GameError, TimeoutError) as err:
+        except TimeoutError:
+            if not self._valid(token):
+                return "", False
+            # The world can resume and apply the original request after the bridge deadline.
+            try:
+                state = await self.link.story_state(vars=[start.quest])
+            except (GameError, TimeoutError):
+                state = {}
+            if not self._valid(token):
+                return "", False
+            if state.get("vars", {}).get(start.quest) != LOG_RUNNING:
+                log.warning("vanilla: %s timed out, quest start unconfirmed", start.quest)
+                return f"The game has not confirmed “{start.title}”. Check the journal first.", False
+            log.info("vanilla: %s confirmed running after timeout", start.quest)
+        except GameError as err:
             if isinstance(err, GameDisconnected) or not self._valid(token):
                 return "", False
             log.warning("vanilla: %s not given: %s", start.quest, err)

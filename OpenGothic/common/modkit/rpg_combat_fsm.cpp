@@ -1374,7 +1374,10 @@ bool RpgCombatFsmRuntime::runHumanLifecycleAndCombatImpl(World& world, Npc& npc,
           npc.aiPush(AiQueue::aiProcessInfo(*ctx.otherActor));
           }
         } else if(phase == Phase::Loop) {
-        result = kLoopEnd;
+        result = world.isInDialog() || !npc.isAiQueueEmpty() ? kLoopContinue : kLoopEnd;
+        } else if(phase == Phase::End) {
+        npc.handle().aivar[3] = 0; // AIV_NPCSTARTEDTALK
+        npc.handle().aivar[5] = 1; // AIV_TALKEDTOPLAYER
         }
       return true;
 

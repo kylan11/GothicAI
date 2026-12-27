@@ -64,6 +64,20 @@ def test_hagen_has_a_public_post_but_a_direct_sighting_wins():
     assert where.where(CAVALORN, "Lord Hagen").startswith("Hagen is in sight")
 
 
+def test_qualified_places_do_not_send_the_hero_to_an_alley_or_sewer():
+    book = PlaceBook(WorldPack.default().places_data)
+    here = book.get("CITY_SMITH").center
+    where = Whereabouts(SimpleNamespace(snapshots={}, player=SimpleNamespace(pos=here)), book)
+    answer = where.where(CAVALORN, "city gate")
+    assert "CITY_ENTRANCE)" in answer and "CITY_ENTRANCE#2)" in answer
+    assert "CITY_RATS" not in answer and where.named("city_gate", here) is None
+    assert where.named("main city gate", here).id == "CITY_ENTRANCE"
+    assert where.named("rear gate", here).id == "CITY_ENTRANCE#2"
+    assert where.named("cave outside city gate", here) is None
+    assert where.named("orc weapon", here) is None
+    assert where.named("cave", here).kind == "cave"
+
+
 def test_a_cave_by_its_kind_the_nearest_with_its_way_in_and_who_was_seen_there():
     brago = Sighting("BDT_1014_BANDIT_L", "Браго", 580, 590, place_ids=["XARDAS_BANDITS"])
     answer = _where(sightings=[brago]).where(CAVALORN, "пещеру")

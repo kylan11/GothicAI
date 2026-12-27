@@ -4,9 +4,15 @@ Status: Deals, perceptions, cards, general conversation, guide, meetings, errand
 
 ## How it works now
 
+When an NPC sees the player within talking distance, the [engine](../OpenGothic/common/modkit/rpg_perceptions.cpp) checks for an eligible `important` conversation. Gothic's scripts choose the greeting and decide when it can repeat. Ordinary questions and trade options stay in the menu. Combat, blocked sight and an open conversation can prevent a greeting.
+
 If an NPC agrees to travel in English and omits the action, [the dialogue server](../server/src/gothic_ai/dialogue_turns.py) checks for a direct request and an unconditional reply. Asking the NPC to follow uses the companion system. A guide must name a destination that matches just one place the NPC already knows. The usual offer window opens for confirmation, even for a free trip. Paid or conditional promises still require a model action.
 
-The original dialogue menu controls the speaker until the player exits. [TalkDesk](../server/src/gothic_ai/talk.py) waits up to a minute for the NPC to return to their routine. Changing worlds, losing the speaker or entering combat cancels the pending movement.
+Accept the guide offer with `Y`, then leave the dialogue menu. The [engine](../OpenGothic/ai_bridge/npcobserver.cpp) keeps the speaker in dialogue until the menu closes, even when the script has finished. [TalkDesk](../server/src/gothic_ai/talk.py) waits up to a minute for the NPC to return to their routine. Changing worlds, losing the speaker or entering combat cancels the pending movement.
+
+If a destination like “city gate” could mean either gate, the [place lookup](../server/src/gothic_ai/whereabouts.py) gives the NPC both names to clarify with the player. A guide offer needs a single destination. A request for a cave outside a gate requires a matching location. Asking for any cave still finds the nearest one.
+
+When an NPC gives or picks up several items in a reply, the server waits for each action to finish before starting the next. The game cancels the previous action if they overlap. If the game takes too long to confirm a new quest, the server checks whether it has started before recording the result. It never repeats the quest effects on timeout.
 
 Public `world_facts` in [lore.json](../server/src/gothic_ai/gamedata/lore.json) can include `keywords` matched as whole words in the player's question. [Lore](../server/src/gothic_ai/lore.py) checks the speaker's current knowledge before supplying those facts to the first reply. The hints stay out of subsequent prompt prefills. A person's usual post is a fallback for `where` after sightings. Stock imports take current shared facts from the server before mod overlays. Custom packs own their facts.
 
@@ -56,6 +62,10 @@ content-convert npc-snapshot "$WORK/base" "$WORK/snapshot"
 Copy `$WORK/snapshot/items.json` to the reference path on the machine running the AI server. The snapshot carries the English program fingerprint and covers 896 of 897 vanilla item constructors. The broken Eye of Innos uses game state and retains its in-game name. Keep the generated files outside git. Russian and Polish sessions use the same reference. The usual session language continues to govern NPC speech and subtitles.
 
 ## Plan and log
+
+2026-12-27. Tested automatic conversations in the English game. Approach either Khorinis gate in a fresh game without pressing a key. The guard stops the player and opens the original menu. Choose End and stand still. The guard should give the next warning only when the player advances. Greg and Lothar also started their scripted greetings. Canthar had no eligible greeting and stayed quiet.
+
+2026-12-27. Verified Cavalorn's walk to the cave with the English game running offscreen and a simulated conversation. The [handoff tests](../server/tests/test_talk.py) cover multiple gifts and the [quest tests](../server/tests/test_vanilla.py) cover late replies from the game.
 
 2026-12-27. Connected spoken travel agreements to guide offers and companion movement. The [guide tests](../server/tests/test_guide.py) cover missing and ambiguous destinations and player confirmation. The [dialogue tests](../server/tests/test_talk.py) cover movement after menu exit and cancellation.
 

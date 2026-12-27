@@ -99,6 +99,7 @@ class RpgPerceptionRuntime final {
       std::function<void(Npc&, Npc*, std::string_view, bool)>     saySvm;
       std::function<void(Npc&, Npc&, int32_t, int32_t)>           startAttack;
       std::function<void(Npc&)>                                   startTalk;
+      std::function<bool(Npc&, Npc&)>                             hasImportantInfo;
       };
 
     struct CallContext final {

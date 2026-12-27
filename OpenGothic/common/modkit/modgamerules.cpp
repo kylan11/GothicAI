@@ -372,6 +372,13 @@ void ModGameRules::initDefaults() {
   perceptionCbTemplate.guilds = &guildTable;
   perceptionCbTemplate.randFn = randCb;
   perceptionCbTemplate.saySvm = saySvmOverlayCb;
+  perceptionCbTemplate.hasImportantInfo = [this](Npc& npc, Npc& player) {
+    // The usual menu lookup falls back to ordinary choices, which must never start a conversation.
+    if(storyProgramRunner && storyProgramRunner->isLoaded() &&
+       !storyProgramRunner->collectStockDialogChoices(player.handlePtr(), npc.handlePtr(), {}, true).empty())
+      return true;
+    return dialogChoicesFn && !dialogChoicesFn(player, npc, true).empty();
+    };
   }
 
 void ModGameRules::setContentRegistry(const ContentRegistry* reg) {

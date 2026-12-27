@@ -130,8 +130,9 @@ std::string_view activity(Npc& npc, std::string_view owner) {
     return owner;
   if(npc.isDead() || npc.isDown())
     return "down";
-  if(npc.isTalk())
-    return "dialog";  // an original dialog with the player
+  // The menu can still own the speaker after the talk state ends.
+  if(npc.isTalk() || GameHost::inst().isNpcInDialog(npc))
+    return "dialog";
   if(npc.weaponState()!=WeaponState::NoWeapon)
     return "fight";
   return "routine";
@@ -650,7 +651,7 @@ void NpcObserver::act(World& world, const rapidjson::Value& msg) {
     reply(id,symbol,"rejected","npc body is owned by a combat provider");
     return;
     }
-  if(!owner(*npc,symbol).empty() || npc->isTalk()) {
+  if(!owner(*npc,symbol).empty() || npc->isTalk() || GameHost::inst().isNpcInDialog(*npc)) {
     result("rejected","npc is busy (attached or in a dialog)");
     return;
     }

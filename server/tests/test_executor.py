@@ -19,6 +19,13 @@ FOLLOW = {
 }
 
 
+def test_a_hostile_watch_is_not_a_bodyguard_assignment():
+    intent, reason = executor.check_intent(Intent(goal="guard_hero", attitude="hostile"), SNAP)
+    assert intent is None and "protect" in reason
+    watch = Intent(goal="keep_routine", attitude="hostile")
+    assert executor.check_intent(watch, SNAP) == (watch, None)
+
+
 def test_give_is_checked_against_the_inventory():
     args, reason = executor.check_give({"item": "itpo_health_01", "count": 10}, SNAP)
     assert args == {"item": "ITPO_HEALTH_01", "count": 3} and reason is None  # capped by what the npc has

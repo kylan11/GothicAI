@@ -16,6 +16,7 @@ import re
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from .commands import words as tokens
 from .game import GameLink
 from .knowledge import roots
 from .llm import Tool, ToolCall
@@ -53,6 +54,7 @@ WHERE_TOOL = Tool(
 )
 # the kinds by the roots of their Russian words: «пещеру» -> cave
 _KIND_ROOTS = {r: kind for kind, names in KINDS.items() for r in roots(" ".join(names))}
+_LANDMARK = re.compile(r" (?:below|near|by|above|behind|to|at|in|on|outside|from|beneath) ", re.I)
 
 
 class Whereabouts:
@@ -109,8 +111,12 @@ class Whereabouts:
             return self.place(npc, place, here)
         if (person := self.person(npc, what, here)) is not None:
             return person
-        if (place := self.named(what, here)) is not None:
-            return self.place(npc, place, here)
+        matches = self._matches(what, here)
+        if len(matches) == 1:
+            return self.place(npc, matches[0], here)
+        if matches:
+            choices = ", ".join(f"{p.en} ({p.id})" for p in matches[:4])
+            return f"Several places fit. Ask which one the hero means before offering a guide. {choices}."
         return (
             f"You know no nearby place called {what!r} and have seen no one by that name recently. "
             "If you don't know, say so. Do not invent directions."
@@ -184,11 +190,31 @@ class Whereabouts:
         return None
 
     def named(self, what: str, here: Sequence[float] | None) -> Place | None:
-        """The place `what` names, the nearest that fits best; or the nearest of the kind it names (a lead
-        of a deal too, guide.py)."""
+        """A guide offer needs a single destination."""
+        matches = self._matches(what, here)
+        return matches[0] if len(matches) == 1 else None
+
+    def _matches(self, what: str, here: Sequence[float] | None) -> list[Place]:
         assert self.book is not None
-        words = roots(what)
         places = self.book.near(here, WHERE_CM, len(self.book.places)) if here is not None else []
+        if what.isascii():
+            query = what.replace("_", " ")
+            ignore = {"the", "a", "an", "where", "is", "are", "s"}
+            wanted = set(tokens(query)) - ignore
+            if not wanted:
+                return []
+            if len(wanted) == 1 and (kind := next(iter(wanted))) in KINDS:
+                return [p for p, _ in places if p.kind == kind][:1]
+            head = [w for w in tokens(_LANDMARK.split(query, 1)[0]) if w not in ignore]
+            matches = []
+            for p, _ in places:
+                # The alley by a gate isn't the gate. Keep qualifiers like "outside" as well.
+                subject = tokens(_LANDMARK.split(p.en, 1)[0])
+                region = p.id.split("_", 1)[0].lower()
+                if head and head[-1] in subject and wanted <= {*tokens(p.en), region}:
+                    matches.append(p)
+            return matches
+        words = roots(what)
         best: tuple[int, float, Place] | None = None
         for p, d in places:
             score = len(words & roots(p.ru + " " + p.en))
@@ -199,8 +225,8 @@ class Whereabouts:
             # «пещера»: the nearest cave, unless the words name one place better than by its kind alone
             nearest = self.book.nearest(here, kind, WHERE_CM)
             if nearest is not None and (best is None or best[0] <= 1 or best[2].kind != kind):
-                return nearest[0]
-        return best[2] if best is not None else None
+                return [nearest[0]]
+        return [best[2]] if best is not None else []
 
     # --- helpers ----------------------------------------------------------------------------------
 

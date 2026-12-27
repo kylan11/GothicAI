@@ -280,6 +280,8 @@ class DialogueTurnsMixin:
                 full.cancel()  # done by now, unless the turn ended before the line
 
         self._commit(conv, trigger, kind, state)
+        if state.transfers:
+            self._after_speech(conv, lambda: self._transfer_items(conv, state.transfers))
         if can_recover_travel and any(t.name == npc_tools.SET_INTENT for t in state.tools):
             self._repair_follow_agreement(conv, trigger.content, state.text)
         trace.close(status)
@@ -621,7 +623,7 @@ class DialogueTurnsMixin:
                 state.given.add(key)
                 self._journal_call(conv, call.name, args)
                 give = ToolCall(call.name, args, call.call_id)
-                self._after_speech(conv, lambda: self._give(conv, give, snap))
+                state.transfers.append((give, snap))
                 return ToolOutcome("Принято: отдашь после реплики.", "accepted")
             case npc_tools.TAKE_ITEM:
                 sight = state.sight
@@ -643,7 +645,7 @@ class DialogueTurnsMixin:
                 state.taken.add(item)
                 self._journal_call(conv, call.name, {"item": item})
                 take = ToolCall(call.name, {"item": item, "name": thing.name}, call.call_id)
-                self._after_speech(conv, lambda: self._take(conv, take, snap))
+                state.transfers.append((take, snap))
                 return ToolOutcome("Принято: поднимешь после реплики.", "accepted")
         for ext in self.extensions:
             if (outcome := await ext.handle(self, conv, call, snap)) is not None:
@@ -717,24 +719,20 @@ class DialogueTurnsMixin:
         )
         return "\n\n".join(parts) or "Ничего такого не вспоминается."
 
-    async def _give(self, conv: Conversation, call: ToolCall, snap: Snapshot | None) -> tuple[str, bool]:
-        if not await self._hold(conv, "give"):
-            return "Тело не смогло отдать предмет: ты занят", False
+    async def _transfer_items(
+        self, conv: Conversation, transfers: list[tuple[ToolCall, Snapshot | None]]
+    ) -> tuple[str, bool]:
+        """The bridge cancels an unfinished action when the same NPC starts another."""
+        pickup = any(call.name == npc_tools.TAKE_ITEM for call, _ in transfers)
+        reason = "take" if pickup else "give"
+        if not await self._hold(conv, reason):
+            return "Тело не смогло передать или поднять предметы: ты занят", False
         try:
-            outcome = await npc_tools.execute(self.link, conv.npc, call, snap)
-        finally:
-            self._free(conv, "give")
-        return outcome.note, outcome.ok
-
-    async def _take(self, conv: Conversation, call: ToolCall, snap: Snapshot | None) -> tuple[str, bool]:
-        """Pick a thing up off the ground. Walking up to it ends a companion's following: it goes with the
-        hero again after."""
-        if not await self._hold(conv, "take"):
-            return "Тело не смогло поднять предмет: ты занят", False
-        try:
-            outcome = await npc_tools.execute(self.link, conv.npc, call, snap)
-            if conv.intent.goal in executor.COMPANION_GOALS:
+            outcomes = []
+            for call, snap in transfers:
+                outcomes.append(await npc_tools.execute(self.link, conv.npc, call, snap))
+            if pickup and conv.intent.goal in executor.COMPANION_GOALS:
                 await self._body(conv, [("follow", {"npc": "PLAYER"})])
         finally:
-            self._free(conv, "take")
-        return outcome.note, outcome.ok
+            self._free(conv, reason)
+        return "\n".join(o.note for o in outcomes), all(o.ok for o in outcomes)
