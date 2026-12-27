@@ -18,7 +18,7 @@ The video tool lives in the private `kaifaty/gothic-shorts` repository.
 
 | Area | File | Rows | Coverage |
 |---|---|---:|---|
-| Server dialogue and voice | [server-talk.md](features/server-talk.md) | 42 | Conversations, voices and NPC reactions. |
+| Server dialogue and voice | [server-talk.md](features/server-talk.md) | 48 | Conversations, voices and NPC reactions. |
 | Server fast loop and body | [server-body.md](features/server-body.md) | 18 | Fast decisions, planning and body control. |
 | Server perception and knowledge | [server-knowledge.md](features/server-knowledge.md) | 7 | Perception, knowledge and rumors. |
 | Server facts, crimes and lies | [server-truth.md](features/server-truth.md) | 23 | Facts, crimes, evidence and deception. |

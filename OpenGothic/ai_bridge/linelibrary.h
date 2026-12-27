@@ -29,7 +29,7 @@ class LineLibrary final {
       std::shared_ptr<VoiceBuffer> voice;  // streamed audio (instead of `wav`)
       std::string reply;  // the reply this line belongs to, already shown in the chat
       bool        overlay = false;  // said on the move: not through the npc's AI queue
-      bool        hushed  = false;  // cut off before it started (v7 hush): speaks nothing
+      bool        hushed  = false;  // interrupted before starting or skipped during playback
       std::string mood;             // the face while it is said (v8): neutral, friendly, angry...
       bool        filler  = false;  // "Хм..." while the model thinks (v14): the npc goes on thinking
       std::string to;               // whom it is said to (v15): an npc's symbol; empty: the hero

@@ -1537,12 +1537,26 @@ async def m5e_talk(
                 opened = await _until_async(link.dialog_menu, bool, 15)
                 entries = await link.dialog_menu()
                 if opened:
-                    off.given("given: answer inside the native menu", who=npc, line="I hear you.")
+                    off.given("given: answer inside the native menu", who=npc,
+                              line="I heard you the first time. What else do you need?")
                     t0 = time.monotonic()
                     await link.debug("ptt", state="start")
                     await asyncio.sleep(getattr(voice.source, "duration", 1.0) + 0.3)
                     await link.debug("ptt", state="stop")
                     spoken = await _until(lambda: any(line.voiced for line in lines_of(npc, t0)), 20)
+                    advanced = False
+                    if spoken:
+                        first = lines_of(npc, t0)[0].line
+                        await link.debug("skip_phrase")
+                        advanced = await _until(
+                            lambda: any(m.voiced and m.line != first for m in lines_of(npc, t0)), 1.0
+                        )
+                        if advanced:
+                            await link.debug("skip_phrase")
+                    finished = advanced and await _until(lambda: not dialogue.speaking(npc), 1.0)
+                    results["skip_phrase"] = (
+                        f"{'done' if finished else 'failed'} (advanced: {advanced}, finished: {finished})"
+                    )
                     await _until(lambda: not dialogue.speaking(npc), 10)
                     same = entries == await link.dialog_menu()
                     results["voice_inside_menu"] = (

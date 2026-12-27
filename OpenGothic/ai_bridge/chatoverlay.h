@@ -47,6 +47,7 @@ class ChatOverlay final : public Tempest::UiOverlay {
       };
 
     std::function<bool()>                   canSpeak;
+    std::function<bool(std::string_view)>    onSkip;
     std::function<void(const std::string&)> onSubmit;
     // T went down: recording may start (the server begins capturing right away so no word is lost);
     // then either onPttStop (held long enough: recognize) or onPttCancel (a short tap: the input opens)
@@ -64,7 +65,10 @@ class ChatOverlay final : public Tempest::UiOverlay {
     void addLine(std::string speaker, std::string text, uint32_t showMs, bool player=false);
     // an entry that grows while the npc's reply is generated: added once, then updated in place
     void upsertLine(std::string_view key, std::string speaker, std::string text);
-    void spokenLine(std::string_view key, std::string speaker, std::string_view text, uint32_t showMs);
+    void spokenLine(std::string_view key, std::string speaker, std::string_view text, uint32_t showMs,
+                    std::string_view lineId);
+    void extendSpokenLine(std::string_view lineId, uint64_t audioMs);
+    bool skipPhrase();
     void clearLines();
     // the npc was interrupted: the entry keeps only what it said (`said`, empty: nothing) and fades
     void cut(std::string_view key, std::string said);
@@ -108,6 +112,8 @@ class ChatOverlay final : public Tempest::UiOverlay {
       };
 
     Entry       subtitle;
+    std::string subtitleLine;
+    uint64_t    subtitleStart = 0;
     bool        subtitleInDialog = false;
     uint64_t    shownUntil = 0;
     void showLine(Entry line, uint32_t showMs);

@@ -1,4 +1,4 @@
-# Game ↔ AI server protocol (v70)
+# Game ↔ AI server protocol (v71)
 
 ## Versions
 
@@ -15,7 +15,7 @@ Concurrent sessions have picked the same number while another PR was pending. Re
 
 Reservations
 
-v71 — reserved: main (skip the current AI dialogue line)
+None.
 
 ### Changes by version
 
@@ -91,6 +91,7 @@ v71 — reserved: main (skip the current AI dialogue line)
 | v68 |  `WorldPack` selection in `hello`: `game_id`, `ai_pack`, `ai_overlays[]` for standalone RPG games and add-on overlays `<mod>/ai/` | [WorldPack](#worldpack-v68) |
 | v69 | Optional native dialogue context on typed and spoken turns and a validated choice on the final transcript | [Conversation and lines](#conversation-and-lines-v7) |
 | v70 | `story_state.item_sell_prices` gives the gold a hero receives per item under the active trade rules. `item_values` keeps the listed values. | [Deals](#deals-v10) |
+| v71 | `line_skipped` advances one AI phrase. The test command `debug skip_phrase` skips the current AI subtitle and its audio. | [Conversation and lines](#conversation-and-lines-v7) |
 
 `ProtocolVersion` the bridge was behind the server number on v22 and with v27 again equal to it.
 
@@ -153,7 +154,8 @@ A message from a conventional bridge has a shell `{"type":"body_observations","p
 | `perception` | `npc`, `perc`, `other`, `distance`, `victim?` | perception of NPC under control, no more than 1 once per second per pair (`perc`, `other`) |
 | `pong` | `req` | reply `ping` |
 | `player_text` | `text`, `focus?`, `dialog?` | Typed input. The open dialogue fixes the speaker. Otherwise the server selects a listener. |
-| `line_started` | `npc`, `line`, `voiced` | NPC he began to say the sentence he had sent `say`. `voiced` — voiced |
+| `line_started` | `npc`, `line`, `voiced` | The NPC started this line. The flag indicates whether it has audio. |
+| `line_skipped` | `npc`, `line` | The player skipped this phrase. Only the matching speaker and line can release the wait for the next phrase. |
 | `svm_line` | `id`, `npc`, `svm`, `text`, `target?`, `overlay` | (v50) human NPC begins native SVM line in the world in replacement mode; the hero and the lines in the dialogue window are excluded; name SVM with `$`, native text in UTF-8, addressee if available, sign of a line on the move |
 | `combat_hit` | `npc`, `by`, `damage`, `hp`, `hp_max`, `down`, `dead`, `kind` | (v51) actual health loss in close combat, from an arrow or spell, after handling damage |
 | `ptt_start` | `focus?`, `audio?`, `dialog?` |  T, anywhere (v7): it's time for the server to write the microphone. `focus` — NPC, rust stare. `audio` — test test bench speaks for hero: the path to WAV (16 bit, mono) on the server machine instead of the microphone; the server only takes it from `--voice-files` |
@@ -406,8 +408,9 @@ No Chat Window: Conversation - World Events see also (WEB. [npc-agent.md](npc-ag
   - Lips move at the volume of the voice (`LipSync` in the engine), without voice – in a circle, as in the original.
   - Face (`mood`, v9) is turned on when the line begins. The mood is chosen by the conversational model: a label at the beginning of the response, for example, `[angry]`, the server cuts it out of the text see the (text. [npc-agent.md](npc-agent.md#face)).
   - The text and duration of the engine takes from the bridge over `Gothic::externalMessageFn`; duration – about 65 ms per symbol, from 1,5 to 12 s
-  - When NPC starts a line, it appears in subtitles (the last three records) and the game sends out a line `line_started`.
-  - `hush`  NPC interrupts: voice, lines, subtitles.
+  - When an NPC starts a line, the game shows that phrase and sends `line_started`.
+  - Esc or right-click stops the voice and clears that subtitle. For an AI reply, the game sends `line_skipped` with the phrase ID. The server keeps the words in the conversation, cancels any remaining synthesis for the phrase and lets the next one play.
+  - Starting a new question interrupts the reply. The server sends `hush` to stop the voice and discard the remaining phrases.
 - **Coding.** The game stores the protocol text in UTF-8 and communicates its internal encoding in the `hello.codepage` (`utf-8` for a new client, `cp1251` for early builds).  WebSocket bytes in both cases contain JSON in the UTF-8.
   - In Russian fonts of the game there are no "glyphs ""for" "e,"-, ","., " No and an indissoluble gap. The bridge changes them to "e", "–", `"`, `...`, `N` and space.
   - The server sends text as is, with an "e": it is needed for voiceover (TTS).

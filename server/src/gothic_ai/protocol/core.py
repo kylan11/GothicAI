@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 # story_program), v24: choices in the director's dialogs (steps choice, clear_choices; debug choices, talk,
 # menu, menu_pick), v25: story_program.own (the scripts' program under the director's), v26: the director's
 # lines in the npc's voice (line_voice).
-PROTOCOL_VERSION = 70
+PROTOCOL_VERSION = 71
 
 WORLDPACK_PROTOCOL = 68  # hello.game_id, hello.ai_pack and hello.ai_overlays
 
@@ -732,6 +732,7 @@ DebugCommand = Literal[
     "player_weapon",
     "player_goto",
     "ptt",
+    "skip_phrase",
     "type",
     "dialogs",
     "choices",

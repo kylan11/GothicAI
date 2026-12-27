@@ -33,7 +33,7 @@ void AiBridge::Impl::onDebug(const rapidjson::Value& msg) {
     }
   const auto cmd = JsonRead::str(msg,"cmd");
   if(cmd=="spawn" || cmd=="player_weapon" || cmd=="player_equip" || cmd=="waypoints" || cmd=="player_goto" || cmd=="ptt" || cmd=="type" || cmd=="kill" ||
-     cmd=="time" || cmd=="teleport" || cmd=="skip_important" || cmd=="deal" || cmd=="deal_accept" ||
+     cmd=="time" || cmd=="teleport" || cmd=="skip_important" || cmd=="skip_phrase" || cmd=="deal" || cmd=="deal_accept" ||
      cmd=="deal_decline" || cmd=="npc_goto" || cmd=="npc_los" || cmd=="player_hp" || cmd=="player_drop" || cmd=="chest_take" || cmd=="npc_drop" || cmd=="player_hit" || cmd=="npc_hit" || cmd=="spawn_item" ||
      cmd=="player_take" || cmd=="own_npc" || cmd=="physics_noise" || cmd=="physics_traces" || cmd=="destruction_traces" ||
      cmd=="blood") {
@@ -502,6 +502,11 @@ void AiBridge::Impl::runWorldDebug(const rapidjson::Value& msg) {
     pl->setPosition(wp->groundPos);
     pl->updateTransform();
     sendResult(req,true,"");
+    return;
+    }
+  if(cmd=="skip_phrase") {
+    const bool skipped = speech.skipPhrase();
+    sendResult(req,skipped,skipped ? "" : "no AI phrase to skip");
     return;
     }
   if(cmd=="ptt") {

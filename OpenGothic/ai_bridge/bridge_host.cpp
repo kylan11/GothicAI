@@ -67,6 +67,7 @@ void AiBridge::Impl::bindHost() {
   host.externalMessageFn = [this](std::string_view id, std::string_view& text, uint32_t& time) {
     return speech.lookupExternalMessage(id,text,time);
     };
+  host.skipExternalMessageFn = [this](std::string_view id) { speech.skipPhrase(id); };
   GameServices::inst().externalSoundFn = [this](std::string_view file, std::vector<uint8_t>& wav) {
     return speech.lookupExternalSound(file,wav);
     };
@@ -142,6 +143,7 @@ void AiBridge::Impl::unbindHost() {
   host.interceptSvm       = nullptr;
   host.consoleCommandFn  = nullptr;
   host.externalMessageFn = nullptr;
+  host.skipExternalMessageFn = nullptr;
   GameServices::inst().externalSoundFn = nullptr;
   host.saveExtFn         = nullptr;
   host.sessionStartFn    = nullptr;

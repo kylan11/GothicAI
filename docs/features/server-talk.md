@@ -6,6 +6,7 @@ Manual live model checks are separate from automatic regression: [teams, cases a
 
 | Feature | How to disable | Module | Verification | Document |
 |---|---|---|---|---|
+| Esc or right-click skips one phrase of an AI reply | Always available in dialogue | `SpeechDirector`, `dialogue.py` | `test_dialogue.py`, e2e `m5e` | [Playing](../../START_HERE.linux.en.md#playing) |
 | Claude Code dialogue on a personal subscription | Change `--llm claude` to another backend | `llm/claude.py` | `test_llm_claude.py` | [Launcher](../launcher.md#choosing-the-npc-dialogue-model) |
 | Load the local model at startup and cache the focused NPC's prompt while T is held | Use an external server or another backend | `llm/openai_compat.py`, `dialogue_quick.py` | `test_dialogue.py`, `test_llm_items.py` | [Launcher](../launcher.md#choosing-the-npc-dialogue-model) |
 | Optional local Voxtral recognition and VoxCPM2 speech with references from the installed game | Select other providers or disable `voice.enabled` and `tts.enabled` | `launcher/core`, `asr-service`, `tts-service` | `test_commands.py`, `test_local.py`, `test_windows.py` | [Local speech](../launcher.md#local-speech-on-linux) |

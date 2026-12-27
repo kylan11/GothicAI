@@ -190,7 +190,7 @@ void SpeechDirector::askVoice(const std::string& line, const std::string& npc, c
 void SpeechDirector::voiceStoryLine(World& world, const rapidjson::Value& msg, std::string_view id) {
   // the voice comes to the line that is there: queued, or already started without one
   auto* l = lines.find(id);
-  if(l==nullptr || l->voice!=nullptr || !JsonRead::boolean(msg,"stream",false))
+  if(l==nullptr || l->hushed || l->voice!=nullptr || !JsonRead::boolean(msg,"stream",false))
     return;
   if(l->started) {
     const auto lastIt = lastLine.find(l->npc);
@@ -300,14 +300,18 @@ void SpeechDirector::onSay(World& world, const rapidjson::Value& msg, Npc* attac
 
 void SpeechDirector::onSayAudio(World& world, const rapidjson::Value& msg) {
   auto* line = lines.find(JsonRead::str(msg,"line"));
+  if(line==nullptr || line->hushed)
+    return;
   // the time of the words may come with any piece of the voice, or at its end (v62)
-  if(line!=nullptr && line->cues!=nullptr)
+  if(line->cues!=nullptr)
     LineCues::readWords(msg,*line->cues);
-  if(line==nullptr || line->voice==nullptr)
+  if(line->voice==nullptr)
     return;
   if(JsonRead::str(msg,"type")=="say_audio") {
     const auto pcm = fromBase64(JsonRead::str(msg,"data"));
     line->voice->append(pcm.data(),pcm.size());
+    if(chat)
+      chat->extendSpokenLine(line->id,line->voice->durationMs());
     return;
     }
   line->voice->finish();
@@ -319,6 +323,8 @@ void SpeechDirector::onSayAudio(World& world, const rapidjson::Value& msg) {
 void SpeechDirector::onSayFace(World& world, const rapidjson::Value& msg) {
   // the face of a line from its sound (v63): the voice of that line plays it, whichever comes first
   const auto line   = std::string(JsonRead::str(msg,"line"));
+  if(auto* l = lines.find(line); l!=nullptr && l->hushed)
+    return;
   const auto npcSym = JsonRead::str(msg,"npc");
   Npc*       npc    = AiNpc::npcBySymbol(world,npcSym);
   auto       track  = LineCues::readFace(msg);
@@ -559,11 +565,55 @@ void SpeechDirector::onHush(World& world, const rapidjson::Value& msg) {
       to->stopListening();
   }
 
+void SpeechDirector::stopVoice(LineLibrary::Line& line) {
+  line.hushed = true;
+  std::erase_if(voices,[&](const Voice& v) { return v.line==line.id; });
+  line.voice.reset();
+  }
+
+bool SpeechDirector::skipPhrase(std::string_view id) {
+  if(id.empty())
+    return chat && chat->skipPhrase();
+  // Generated story lines use the native menu timer but stream their voice separately.
+  auto* line = LineLibrary::isExternal(id) ? lines.find(id) : nullptr;
+  if(line==nullptr || !line->started || line->hushed)
+    return false;
+  stopVoice(*line);
+  return true;
+  }
+
+bool SpeechDirector::skipLine(std::string_view id) {
+  auto& host = GameHost::inst();
+  World* world = host.activeWorld();
+  auto* line = lines.find(id);
+  if(world==nullptr || world->player()==nullptr || host.isPaused() || line==nullptr ||
+     !line->to.empty() || !lastLine.contains(line->npc) || lastLine.at(line->npc)!=id)
+    return false;
+  Npc* npc = AiNpc::npcBySymbol(*world,line->npc);
+  if(npc==nullptr)
+    return false;
+  if(host.isInDialog()) {
+    if(!host.dialogPartnerFn || host.dialogPartnerFn()!=npc || !line->overlay)
+      return false;
+    }
+  else if(line->reply.empty() || world->currentCs()!=nullptr ||
+          world->player()->weaponState()!=WeaponState::NoWeapon)
+    return false;
+
+  stopVoice(*line);
+  if(!line->overlay)
+    npc->setAiOutputBarrier(0,false);
+  npc->stopDlgAnim();
+  send(JsonWriter("line_skipped").str("npc",line->npc).str("line",id).finish());
+  return true;
+  }
+
 void SpeechDirector::ensureChat() {
   if(chat!=nullptr)
     return;
   chat = std::make_unique<ChatOverlay>();
   chat->canSpeak    = [this]() { return canSpeak(); };
+  chat->onSkip      = [this](std::string_view id) { return skipLine(id); };
   chat->onSubmit    = [this](const std::string& text) { submitChat(text); };
   chat->onPttStart  = [this]() { sendPtt("ptt_start"); };
   chat->onPttStop   = [this]() {
@@ -881,12 +931,8 @@ void SpeechDirector::onLineStarted(const LineLibrary::Line& line) {
     name += " -> " + std::string(to->displayName());
     }
   ensureChat();
-  if(!line.reply.empty()) {
-    chat->spokenLine(line.reply,std::move(name),line.text,line.time);
-    return;
-    }
-  // keyed by the line: a hush cuts it (v15)
-  chat->spokenLine(line.id,std::move(name),line.text,line.time);
+  // The transcript groups a reply, but skipping addresses only the current phrase.
+  chat->spokenLine(line.reply.empty() ? line.id : line.reply,std::move(name),line.text,line.time,line.id);
   }
 
 void SpeechDirector::onOriginalLine(std::string_view id) {

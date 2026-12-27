@@ -269,6 +269,7 @@ class GameHost {
     std::function<void(uint32_t,bool,std::vector<::DlgChoice>&)>         dialogExtraFn;
     std::function<bool(const Npc*)>                                      isNpcInDialogFn;
     std::function<bool()>                                                isDialogActiveFn = [] { return false; };
+    std::function<void(std::string_view)>                                 skipExternalMessageFn;
 
   protected:
     GameHost() { instance = this; }

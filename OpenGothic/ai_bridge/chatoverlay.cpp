@@ -198,8 +198,10 @@ void ChatOverlay::append(Entry line) {
 
 void ChatOverlay::showLine(Entry line, uint32_t showMs) {
   subtitle         = std::move(line);
+  subtitleLine.clear();
   subtitleInDialog = GameHost::inst().isInDialog();
-  shownUntil       = Application::tickCount() + showMs + LingerMs;
+  subtitleStart    = Application::tickCount();
+  shownUntil       = subtitleStart + showMs + LingerMs;
   update();
   }
 
@@ -222,15 +224,33 @@ void ChatOverlay::upsertLine(std::string_view key, std::string speaker, std::str
   append({std::string(key),std::move(speaker),std::move(text)});
   }
 
-void ChatOverlay::spokenLine(std::string_view key, std::string speaker, std::string_view text, uint32_t showMs) {
+void ChatOverlay::spokenLine(std::string_view key, std::string speaker, std::string_view text, uint32_t showMs,
+                             std::string_view lineId) {
   showLine({std::string(key),std::move(speaker),std::string(text)},showMs);
+  subtitleLine = lineId;
   // A short line can start before the first transcript update.
   if(std::none_of(log.begin(),log.end(),[&](const Entry& e){ return e.key==key; }))
     append(subtitle);
   }
 
+void ChatOverlay::extendSpokenLine(std::string_view lineId, uint64_t audioMs) {
+  if(shownUntil!=0 && subtitleLine==lineId)
+    shownUntil = std::max(shownUntil,subtitleStart+audioMs+LingerMs);
+  }
+
+bool ChatOverlay::skipPhrase() {
+  if(active || hidden || tDown || subtitleLine.empty() || !hasVisibleContent() ||
+     subtitleInDialog!=GameHost::inst().isInDialog() || !onSkip || !onSkip(subtitleLine))
+    return false;
+  subtitleLine.clear();
+  shownUntil = 0;
+  update();
+  return true;
+  }
+
 void ChatOverlay::cut(std::string_view key, std::string said) {
   if(subtitle.key==key) {
+    subtitleLine.clear();
     if(!said.empty() && said.ends_with(subtitle.text)) {
       subtitle.text += " -";
       shownUntil = Application::tickCount() + LingerMs;
@@ -250,6 +270,7 @@ void ChatOverlay::cut(std::string_view key, std::string said) {
 void ChatOverlay::clearLines() {
   log.clear();
   subtitle = {};
+  subtitleLine.clear();
   shownUntil = 0;
   status.clear();
   partial.clear();
@@ -681,7 +702,10 @@ void ChatOverlay::paintChat(Painter& p) {
 void ChatOverlay::keyDownEvent(KeyEvent& e) {
   const bool plainT = e.key==Event::K_T && e.modifier==Event::M_NoModifier;
   if(!active) {
-    // the game keeps every key but T: the hero moves and fights while the player speaks
+    if(e.key==Event::K_ESCAPE && !GameHost::inst().isInDialog() && skipPhrase()) {
+      e.accept();
+      return;
+      }
     if(plainT && (tDown || (canSpeak && canSpeak()))) {
       e.accept();
       if(!tDown)
@@ -793,7 +817,9 @@ void ChatOverlay::edit(KeyEvent& e) {
 
 // while the line is open, clicks and the wheel stay here (no swings at the air); the mouse still turns the hero
 void ChatOverlay::mouseDownEvent(MouseEvent& e) {
-  if(active) e.accept(); else e.ignore();
+  if(active || (e.button==Event::ButtonRight && !GameHost::inst().isInDialog() && skipPhrase()))
+    e.accept(); else
+    e.ignore();
   }
 
 void ChatOverlay::mouseUpEvent(MouseEvent& e) {

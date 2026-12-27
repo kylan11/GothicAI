@@ -61,6 +61,14 @@ class LineVoice(_GameMessage):
     text: str
 
 
+class LineSkipped(_GameMessage):
+    """The player advanced a single phrase without interrupting the reply."""
+
+    type: Literal["line_skipped"]
+    npc: str
+    line: str
+
+
 class LineStarted(_GameMessage):
     """The npc started speaking a line sent with `say` (`voiced`: aloud, with its audio)."""
 

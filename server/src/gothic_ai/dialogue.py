@@ -731,7 +731,20 @@ class DialogueManager(
             self._note(conv, "The hero interrupted you" + detail)
         return True
 
+    def _skip_line(self, npc: str, line: str) -> None:
+        conv = self.conversations.get(npc)
+        if conv is None or conv.playing_line != line or self.started_at(line) is None:
+            return
+        conv.playing_line = ""
+        self._audio[line] = 0.0  # Already read, so keep the words in the conversation.
+        if conv.stream is not None and conv.stream[0] == line:
+            conv.stream[1].cancel()
+        if conv.overlay_line == line:
+            self._reset_overlay(conv)
+        log.info("%s: skipped phrase %s", npc, line)
+
     def _reset_overlay(self, conv: Conversation) -> None:
+        conv.overlay_line = ""
         conv.overlay_free_at = time.monotonic()
         conv.overlay_reset.set()
 
@@ -1003,6 +1016,7 @@ class DialogueManager(
                 await self._hush_earlier(conv, reply)
                 if line in conv.hushed:
                     return
+                conv.overlay_line = line
                 conv.overlay_free_at = time.monotonic() + line_duration(text)
             await self.link.send(
                 SayCmd(
@@ -1084,6 +1098,7 @@ class DialogueManager(
                             await self._hush_earlier(conv, reply)
                             if line in conv.hushed:
                                 return
+                            conv.overlay_line = line
                         started = True
                         spoken_at = time.monotonic()
                         conv.said_at = spoken_at
@@ -1128,7 +1143,7 @@ class DialogueManager(
 
                     voice_at = time.monotonic()
                     try:
-                        speech = await self.tts.stream(
+                        stream = asyncio.create_task(self.tts.stream(
                             text,
                             conv.persona.voice_id,
                             conv.persona.voice,
@@ -1136,7 +1151,16 @@ class DialogueManager(
                             voiced,
                             self.mood_delivery.get(mood, "") if mood else "",
                             on_words=words,
-                        )
+                        ))
+                        conv.stream = (line, stream)
+                        try:
+                            speech = await stream
+                        except asyncio.CancelledError:
+                            if self._audio.get(line) == 0.0 and not asyncio.current_task().cancelling():
+                                continue
+                            raise
+                        finally:
+                            conv.stream = None
                         if pending_words:
                             await voiced(b"")
                         if face is not None and held is not None and held.rate:
@@ -1146,12 +1170,11 @@ class DialogueManager(
                                 await self.link.send(say_face)
                             for pcm, timings in held.chunks if started else ():
                                 await chunk(pcm, timings)
-                        self._audio[line] = speech.audio_s
+                        self._audio.setdefault(line, speech.audio_s)
                         await self.link.send(
                             SayEndCmd(npc=conv.npc, line=line, audio_s=round(speech.audio_s, 3))
                         )
-                        # An interruption while TTS streamed reset the clock: do not restore it.
-                        if overlay and conv.overlay_free_at <= spoken_at:
+                        if overlay and conv.overlay_line == line:
                             conv.overlay_free_at = spoken_at + speech.audio_s + 0.25
                         log.info(
                             "%s voice %s: first audio after %.2fs, %.2fs of audio in %.2fs (%s)%s",
@@ -1173,6 +1196,7 @@ class DialogueManager(
                         await self._hush_earlier(conv, reply)
                         if line in conv.hushed:
                             continue
+                        conv.overlay_line = line
                         conv.overlay_free_at = time.monotonic() + line_duration(text)
                     await self.link.send(
                         SayCmd(
@@ -1305,13 +1329,10 @@ class DialogueManager(
     async def _end_after_speech(self, conv: Conversation, lines: list[str]) -> None:
         """The conversation ends once the npc has said its goodbye."""
         deadline = time.monotonic() + 30
-        while time.monotonic() < deadline:
-            started = [self._lines.get(line, ("", None)) for line in lines]
-            if all(at is not None for _, at in started):
-                last_text, last_at = started[-1] if started else ("", time.monotonic())
-                await asyncio.sleep(max(0.0, (last_at or 0) + line_duration(last_text) - time.monotonic()))
+        while (now := time.monotonic()) < deadline:
+            if not any(self._to_hear(conv, line, now) for line in lines):
                 break
-            await asyncio.sleep(0.2)
+            await asyncio.sleep(0.1)
         self._note(conv, "You ended the conversation")
         if self.on_end is not None:
             self.on_end(conv.npc)

@@ -93,6 +93,7 @@ class DialogMenu : public Tempest::Widget {
       };
 
     struct Entry {
+      std::string id;
       std::string txt;
       uint64_t    msgTime = 0;
       uint64_t    time    = 0;

@@ -162,6 +162,7 @@ from .dialogue import (
     Cue,
     DialogMenu,
     HushCmd,
+    LineSkipped,
     LineStarted,
     LineVoice,
     Mood,
@@ -251,6 +252,7 @@ GameMessage = Annotated[
     | PttStart
     | PttStop
     | PttCancel
+    | LineSkipped
     | LineStarted
     | LineVoice
     | NpcRoster
@@ -395,6 +397,7 @@ __all__ = [
     "InventoryItem",
     "ItemPropsSnap",
     "ItemRef",
+    "LineSkipped",
     "LineStarted",
     "LineVoice",
     "Loading",

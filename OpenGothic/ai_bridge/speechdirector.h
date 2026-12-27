@@ -67,6 +67,7 @@ class SpeechDirector final {
     // Player speech, text chat, and debug deal queries.
     void        sendPtt(std::string_view type, std::string_view audio = {});
     void        submitChat(const std::string& text);
+    bool        skipPhrase(std::string_view id = {});
     std::string dealJson() const;
     std::string debugPressDeal();
     std::string debugDeclineDeal();
@@ -120,6 +121,8 @@ class SpeechDirector final {
     std::vector<std::string> dialogOptions;
     Npc*        pickListener(World& world);
     void        onLineStarted(const LineLibrary::Line& line);
+    bool        skipLine(std::string_view id);
+    void        stopVoice(LineLibrary::Line& line);
     void        onOriginalLine(std::string_view id);
 
     SendFn         send;

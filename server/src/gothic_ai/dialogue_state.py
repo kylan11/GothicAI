@@ -34,6 +34,7 @@ from .turn import ToolOutcome
 if TYPE_CHECKING:
     from .dialogue import DialogueManager
     from .perception import Sight
+    from .tts import Speech
 
 
 log = logging.getLogger("gothic_ai.dialogue")
@@ -57,11 +58,14 @@ class Conversation:
     # lines waiting for their audio, sent to the game strictly in order (with tts)
     voice: asyncio.Queue[QueuedLine] | None = None
     voicing: asyncio.Task[None] | None = None
+    stream: tuple[str, asyncio.Task[Speech]] | None = None
+    playing_line: str = ""
     intent: Intent = field(default_factory=Intent)  # what the npc wants now (set by the model)
     pending: list[str] = field(default_factory=list)  # events that came while a turn was running
     warm_situation: str = ""  # speculative prompt only, never used to answer a turn
     calm: Intent | None = None  # the intent before an incident goal replaced it
     overlay_free_at: float = 0.0  # lines said on the move: when the last one is over
+    overlay_line: str = ""
     overlay_reset: asyncio.Event = field(default_factory=asyncio.Event)
     reply_id: str = ""  # the latest turn's reply (its subtitle entry)
     hushed: set[str] = field(default_factory=set)  # lines cut off before they started: never sent

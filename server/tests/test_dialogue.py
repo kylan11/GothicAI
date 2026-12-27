@@ -1048,6 +1048,22 @@ async def test_end_conversation_waits_for_the_goodbye_to_be_spoken():
     assert dialogue.conversations[XARDAS].history[-1].content == "[You ended the conversation]"
 
 
+async def test_skipping_goodbye_releases_the_conversation(monkeypatch):
+    monkeypatch.setattr(dialogue_module, "line_duration", lambda text: 10.0)
+    fake = FakeGame()
+    llm = FakeBackend("I have work to do.", delay=0, tool_calls=[ToolCall("end_conversation", {})])
+    async with connected(fake) as link:
+        dialogue = DialogueManager(link, llm, PersonaProvider(None))
+        ended = []
+        dialogue.on_end = ended.append
+        conv = dialogue.open(XARDAS, "Xardas")
+        await dialogue.say_as_player(XARDAS, "Goodbye.")
+        await _until(lambda: bool(conv.playing_line))
+        assert not ended
+        await fake.send(type="line_skipped", npc=XARDAS, line=conv.playing_line)
+        await _until(lambda: ended == [XARDAS], timeout=1.0)
+
+
 async def test_reply_text_streams_to_the_chat_before_its_lines():
     fake = FakeGame()
     llm = FakeBackend(
@@ -1648,6 +1664,52 @@ async def test_an_ordinary_reply_waits_for_the_sounding_overlay(with_tts, monkey
         assert fake.says[1][1] >= free_at - 0.005
         assert "overlay" not in fake.says[1][0]
         assert fake.hushed == []
+
+
+@pytest.mark.parametrize("with_tts", [True, False])
+async def test_skip_advances_one_phrase_and_keeps_the_reply(with_tts, monkeypatch):
+    monkeypatch.setattr(dialogue_module, "line_duration", lambda text: 10.0)
+    parts = ["The pass is guarded.", "Follow the road south."]
+    llm = FakeBackend(f"[neutral] {parts[0]} [angry] {parts[1]}", delay=0)
+    async with one_voice_dialogue(with_tts, llm, audio_s=10.0) as (fake, dialogue, conv):
+        turn = dialogue.say_as_player(XARDAS, "Where do I go?", overlay=True)
+        await _until(lambda: conv.playing_line and (not with_tts or fake.say_ends))
+        first = conv.playing_line
+        deadline = conv.overlay_free_at
+        dialogue._skip_line(LOBART, first)
+        dialogue._skip_line(XARDAS, "unknown")
+        assert conv.playing_line == first and conv.overlay_free_at == deadline
+        await fake.send(type="line_skipped", npc=XARDAS, line=first)
+        await _until(lambda: conv.playing_line not in ("", first), timeout=1.0)
+        second = conv.playing_line
+        await turn
+        assert fake.said == parts and fake.says[1][1] < deadline
+        dialogue._skip_line(XARDAS, first)
+        assert conv.playing_line == second and dialogue.speaking(XARDAS)
+        await fake.send(type="line_skipped", npc=XARDAS, line=second)
+        await _until(lambda: not dialogue.speaking(XARDAS), timeout=1.0)
+        assert dialogue._said(conv) == (parts, False, False)
+        assert fake.hushed == [] and not conv.hushed
+        assert all(part in conv.history[-1].content for part in parts)
+
+
+@pytest.mark.parametrize("overlay", [True, False])
+async def test_skip_cancels_only_the_current_stream(overlay):
+    first, second = "Stop right there.", "Where are you going?"
+    llm = FakeBackend(f"[angry] {first} [neutral] {second}", delay=0)
+    async with one_voice_dialogue(True, llm, audio_s=10.0) as (fake, dialogue, conv):
+        dialogue.tts.finishing[first] = asyncio.Event()
+        await dialogue.say_as_player(XARDAS, "Hello.", overlay=overlay)
+        await _until(lambda: bool(conv.playing_line))
+        line = conv.playing_line
+        await fake.send(type="line_skipped", npc=XARDAS, line=line)
+        await _until(lambda: conv.playing_line in fake.say_ends, timeout=1.0)
+        assert fake.said == [first, second]
+        assert line not in fake.say_ends and not conv.voicing.done()
+        dialogue._skip_line(XARDAS, line)
+        assert dialogue.audible(XARDAS)
+        assert (conv.overlay_free_at > time.monotonic()) == overlay
+        assert dialogue.interrupt(XARDAS)
 
 
 @pytest.mark.parametrize("with_tts", [True, False])

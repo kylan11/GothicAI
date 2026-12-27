@@ -25,6 +25,7 @@ from .llm import LLMError, Message, TextDelta
 from .protocol import (
     GameMessage,
     Hello,
+    LineSkipped,
     LineStarted,
     LineVoice,
     NpcDied,
@@ -54,10 +55,14 @@ class DialogueSvmMixin:
                 self._switch_branch(msg)
             case LineStarted():
                 self._spoke_at[msg.npc.upper()] = time.monotonic()
+                if conv := self.conversations.get(msg.npc.upper()):
+                    conv.playing_line = msg.line
                 if msg.line in self._lines:
                     self._lines[msg.line] = (self._lines[msg.line][0], time.monotonic())
                 if (started := self._starts.pop(msg.line, None)) is not None:
                     started.set()
+            case LineSkipped():
+                self._skip_line(msg.npc.upper(), msg.line)
             case PttStart():
                 self.prewarm_listeners(msg.focus)  # while he speaks
             case PttStop():

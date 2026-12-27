@@ -40,6 +40,7 @@
 #include "npcview.h"
 #include "resources.h"
 #include "speechdirector.h"
+#include <Tempest/EventDispatcher>
 #include "storyeffects.h"
 #include "storyworld.h"
 #include "voicebuffer.h"
@@ -983,6 +984,53 @@ void testStandaloneSessionAndAiBridgeLifecycle(const fs::path& repoRoot, const f
         const auto savedHeroPos = hero->position();
         hero->setPosition(vard->position() + Tempest::Vec3(200.f, 0.f, 0.f));
         hero->setTarget(vard);
+
+        {
+        gothic.isNpcInDialogFn = [&](const Npc* who) { return !who || who==vard || who==hero; };
+        gothic.dialogPartnerFn = [&]() { return vard; };
+        std::string subtitle;
+        gothic.dialogSubtitleFn = [&](std::string_view,std::string_view text) { subtitle = text; };
+        speechProbe.onSay(*world,parseJson(
+          R"({"npc":"ASH_VARD","line":"AIB_FIRST","text":"First.","reply":"R1","overlay":true,"stream":true})"),vard);
+        speechProbe.tickChat(false);
+        CHECK(subtitle=="First." && speechProbe.isBusy());
+        CHECK(speechProbe.skipPhrase());
+        speechProbe.onSayAudio(*world,parseJson(R"({"type":"say_end","line":"AIB_FIRST"})"));
+        speechProbe.tickChat(false);
+        CHECK(subtitle.empty() && !speechProbe.isBusy());
+        CHECK(speechMsgs.size()==2 && speechMsgs.back().find("line_skipped")!=std::string::npos);
+        speechProbe.onSay(*world,parseJson(
+          R"({"npc":"ASH_VARD","line":"AIB_SECOND","text":"Second.","reply":"R1","overlay":true})"),vard);
+        speechProbe.tickChat(false);
+        CHECK(subtitle=="Second.");
+        CHECK(speechProbe.skipPhrase());
+        speechProbe.tickChat(false);
+        CHECK(subtitle.empty() && !speechProbe.skipPhrase());
+        CHECK(speechMsgs.size()==4 && speechMsgs.back().find("AIB_SECOND")!=std::string::npos);
+        gothic.dialogSubtitleFn = nullptr;
+        gothic.dialogPartnerFn = nullptr;
+        gothic.isNpcInDialogFn = nullptr;
+
+        ChatOverlay chat;
+        std::vector<std::string> skipped;
+        chat.onSkip = [&](std::string_view id) { skipped.emplace_back(id); return true; };
+        Tempest::EventDispatcher input;
+        Tempest::KeyEvent esc(Tempest::Event::K_ESCAPE);
+        Tempest::MouseEvent right(10,10,Tempest::Event::ButtonRight);
+        chat.spokenLine("R1","Vard","First.",1000,"first");
+        input.dispatchKeyDown(chat,esc,1);
+        chat.spokenLine("R1","Vard","Second.",1000,"second");
+        input.dispatchKeyDown(chat,esc,1);
+        input.dispatchKeyUp(chat,esc,1);
+        CHECK(skipped.size()==1 && skipped.front()=="first");
+        input.dispatchMouseDown(chat,right);
+        input.dispatchMouseUp(chat,right);
+        CHECK(skipped.size()==2 && skipped.back()=="second");
+        chat.addLine("Hero","What?",1000,true);
+        input.dispatchMouseDown(chat,right);
+        input.dispatchMouseUp(chat,right);
+        CHECK(skipped.size()==2);
+        }
 
         // Listener & thinker populate cached EntityIds.
         speechProbe.sendPtt("ptt_start");

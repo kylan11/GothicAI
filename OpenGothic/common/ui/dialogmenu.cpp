@@ -212,6 +212,7 @@ bool DialogMenu::aiOutput(Npc &npc, std::string_view msg) {
       pl->stopDlgAnim(true);
     }
 
+  current.id      = msg;
   current.txt     = GameHost::inst().messageByName(msg);
   current.msgTime = GameHost::inst().messageTime(msg);
   current.time    = current.msgTime + (dlgAnimation ? ANIM_TIME*2 : 0);
@@ -385,7 +386,10 @@ void DialogMenu::startTrade() {
   }
 
 void DialogMenu::skipPhrase() {
+  auto& skip = GameHost::inst().skipExternalMessageFn;
   if(current.time>0) {
+    if(skip)
+      skip(current.id);
     if(pl!=nullptr)
       pl->setAiOutputBarrier(0,false);
     if(other!=nullptr)
@@ -398,6 +402,8 @@ void DialogMenu::skipPhrase() {
     currentSnd   = SoundEffect();
     current.time = 1;
     }
+  else if(skip && speechPartner()!=nullptr)
+    skip({});
   }
 
 void DialogMenu::onEntry(const ::DlgChoice &e) {
