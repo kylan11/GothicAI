@@ -24,6 +24,8 @@ async def fake_tts(delay: float = 0.0, *, words: bool = False):
         async for raw in ws:
             msg = json.loads(raw)
             requests.append(msg)
+            if msg["type"] == "prewarm":
+                continue
             await asyncio.sleep(delay if len(requests) == 1 else 0)
             await ws.send(
                 json.dumps({"type": "start", "id": msg["id"], "sample_rate": 16000, "provider": "fake"})
@@ -48,6 +50,23 @@ async def fake_tts(delay: float = 0.0, *, words: bool = False):
 
     async with serve(handler, "127.0.0.1", 0) as server:
         yield f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}", requests
+
+
+async def test_local_ptt_prewarms_the_focused_voice_without_speaking():
+    fake = FakeGame()
+    llm = FakeBackend("Hello.", delay=0)
+    llm.warm_on_ptt = True
+    async with fake_tts() as (url, requests), connected(fake) as link:
+        dialogue = DialogueManager(link, llm, PersonaProvider(None), tts=TtsClient(url))
+        dialogue.open(XARDAS, "Xardas")
+        dialogue.prewarm_listeners(XARDAS)
+        await _until(lambda: bool(requests))
+        assert requests == [{"type": "prewarm", "voice": {"id": XARDAS}}]
+        assert not fake.said
+        await dialogue.say_as_player(XARDAS, "Hello.")
+        await _until(lambda: bool(fake.voiced))
+        assert fake.voiced == [True]
+        assert requests[1]["type"] == "speak"
 
 
 async def test_lines_are_voiced_in_order_and_actions_wait_for_them():

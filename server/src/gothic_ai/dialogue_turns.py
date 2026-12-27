@@ -49,6 +49,12 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("gothic_ai.dialogue")
 
+# Qwen renders tool definitions before the persona. Put situational tools after the common ones.
+_COMMON_TOOLS = {
+    npc_tools.SET_INTENT, npc_tools.GIVE_ITEM, npc_tools.RECALL, npc_tools.END_CONVERSATION,
+    "look", "where", APPRAISE_TOOL.name, PROPOSE_DEAL,
+}
+
 
 class DialogueTurnsMixin:
     async def _turn(
@@ -772,6 +778,8 @@ class DialogueTurnsMixin:
         unique = {}
         for tool in [*tools, *offered]:
             unique.setdefault(tool.name, tool)
+        if getattr(self.llm, "warm_on_ptt", False):
+            return sorted(unique.values(), key=lambda t: t.name not in _COMMON_TOOLS)
         return list(unique.values())
 
     def _offered(self, npc: str, sight: Sight | None = None) -> list[Tool]:

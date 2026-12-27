@@ -12,6 +12,38 @@ from gothic_tts.service import TtsService
 from gothic_tts.synthesizer import Synthesizer
 
 
+async def test_local_prewarm_is_silent_and_shared_and_retries_after_failure():
+    requests = []
+
+    async def request(req):
+        requests.append(json.loads(req.content))
+        return httpx.Response(503 if len(requests) == 1 else 200, content=b"discard")
+
+    class Connection:
+        remote_address = None
+
+        async def __aiter__(self):
+            for name in ("unknown", "mage", "alias", "mage"):
+                yield json.dumps({"type": "prewarm", "voice": {"id": name}})
+
+        async def send(self, data):
+            pytest.fail("A voice hint must not send speech or subtitles")
+
+    provider = LocalVoxCPM(transport=httpx.MockTransport(request))
+    service = TtsService(Synthesizer(provider))
+    voice = Voice("mage", sample="original.wav", reference_text="The original.")
+    service.original_voices = dict.fromkeys(("mage", "alias"), voice)
+    try:
+        await service._handler(Connection())
+        assert len(requests) == 2 and requests[0] == requests[1]
+        assert requests[0]["voice_ref"]["path"] == voice.sample
+        assert requests[0]["reference_text"] == voice.reference_text
+        assert requests[0]["options"]["ultimate_clone"]
+        assert requests[0]["options"]["max_tokens"] == 2
+    finally:
+        await provider.aclose()
+
+
 async def test_local_voice_and_sentence_boundaries(tmp_path):
     ref = tmp_path / "voxcpm"
     ref.mkdir()
@@ -55,6 +87,7 @@ async def test_local_voice_and_sentence_boundaries(tmp_path):
         assert all(req["voice_ref"]["path"] == str(ref / "mage.wav") for req in seen)
         assert all(req["reference_text"] == "The original." for req in seen)
         assert all(req["options"]["ultimate_clone"] for req in seen)
+        assert all("max_tokens" not in req["options"] for req in seen)
         assert all(req["stream_format"] == "audio" for req in seen)
         sentence = 3 * quiet + loud + 12 * quiet + loud + 5 * quiet
         expected = sentence + 17 * quiet + sentence

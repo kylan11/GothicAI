@@ -494,7 +494,12 @@ class Witnesses:
             return
         self._near[npc] = candidates
 
-    async def candidates(self, npc: str) -> list[Candidate]:
+    async def preview_tools(self, npc: str) -> list[Tool]:
+        if npc in self._near:
+            return []
+        return [ASK_TOOL] if await self.candidates(npc, preview=True) else []
+
+    async def candidates(self, npc: str, *, preview: bool = False) -> list[Candidate]:
         """The people it knows that it may ask now, the nearest first, the far ones by their meeting."""
         token = self._token()
         npc = npc.upper()
@@ -521,7 +526,9 @@ class Witnesses:
             raise
         if not self._valid(token):
             return []
-        self._clock(state)
+        now = self._clock(state)
+        if not preview:
+            self.now = now
         conv = self.dialogue.conversations.get(npc)
         following = conv is not None and conv.intent.goal == "follow_hero"
         walks = self.guard.body(npc, self.state_of(npc)) is None and not following
@@ -537,10 +544,10 @@ class Witnesses:
                 out.append(Candidate(other, name, "near" if moves or cm <= TALK_CM else "walk", cm, moves))
             elif cm is not None and cm <= WALK_CM and walks:
                 out.append(Candidate(other, name, "walk", cm, moves))
-            elif (tie := ties.get(other)) is not None and self.now:
+            elif (tie := ties.get(other)) is not None and now:
                 # their next meeting: one going on now is no meeting to ask at, they are far apart
-                later = tie.occasions(npc, other, self.now + 1, self.now + MEET_WITHIN)
-                meets = next((m for m in later if m > self.now + 1), None)
+                later = tie.occasions(npc, other, now + 1, now + MEET_WITHIN)
+                meets = next((m for m in later if m > now + 1), None)
                 if meets is not None:
                     out.append(Candidate(other, name, "far", cm, moves, meets))
         close = sorted((c for c in out if c.tier != "far"), key=lambda c: (c.tier != "near", c.cm or 0))
@@ -1542,12 +1549,13 @@ class Witnesses:
             return {}
         if not self._valid(token):
             return {}
-        self._clock(state)
+        self.now = self._clock(state)
         return state
 
-    def _clock(self, state: dict[str, Any]) -> None:
+    def _clock(self, state: dict[str, Any]) -> int:
         if all(k in state for k in ("day", "hour", "minute")):
-            self.now = int(state["day"]) * DAY + int(state["hour"]) * 60 + int(state["minute"])
+            return int(state["day"]) * DAY + int(state["hour"]) * 60 + int(state["minute"])
+        return self.now
 
     async def _act(self, npc: str, action: str, /, **args: Any) -> str:
         """An act of a held npc's body; what went wrong, or ''. The game keeps its own deadlines (a walk:

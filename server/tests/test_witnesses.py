@@ -182,6 +182,17 @@ async def test_felt_leaks_only_for_known_cover_with_seeded_probability(
         assert all(choose_leak(w.dialogue, HILDA, str(i), "afraid", 2) is None for i in range(1000))
 
 
+async def test_preview_does_not_publish_witnesses_or_change_the_clock():
+    fake = FakeGame()
+    async with _witness_env(fake) as (_, world):
+        witnesses = world.witnesses
+        assert [t.name for t in await witnesses.preview_tools(LOBART)] == ["ask_witness"]
+        assert not witnesses.tools(LOBART) and not witnesses.now
+        fake.npc_states.clear()
+        await witnesses.prepare(LOBART)
+        assert not witnesses.tools(LOBART)
+
+
 async def test_ask_witness_reports_its_actual_crime_seen_and_catches_a_denial_by_that_testimony():
     fake = FakeGame(branch="A")
     denial = "я ничего не брал"
@@ -1248,7 +1259,7 @@ async def test_handle_rejects_inactive_and_inflight_fresh_and_preserves_new_worl
             journal_entries: list[dict[str, Any]] = []
             w.witnesses.journal = Journal(journal_entries.append)
             scheduled: list[Any] = []
-            monkeypatch.setattr(w.dialogue, "after_speech", lambda _c, job: scheduled.append(job))
+            monkeypatch.setattr(w.dialogue, "after_speech", lambda _c, job, out=scheduled: out.append(job))
 
             fake.hold_msg = "npc_view"
             fake.release_held = asyncio.get_running_loop().create_future()
@@ -1276,11 +1287,11 @@ async def test_handle_rejects_inactive_and_inflight_fresh_and_preserves_new_worl
             conv.trigger = Message("user", LIE)
             await w.witnesses.prepare(LOBART)
             jobs: list[Any] = []
-            monkeypatch.setattr(w.dialogue, "after_speech", lambda _c, job: jobs.append(job))
+            monkeypatch.setattr(w.dialogue, "after_speech", lambda _c, job, out=jobs: out.append(job))
             entered = asyncio.Event()
             release = asyncio.get_running_loop().create_future()
 
-            async def slow_borrow(_conv: Any, _why: str) -> bool:
+            async def slow_borrow(_conv: Any, _why: str, entered=entered, release=release) -> bool:
                 entered.set()
                 await release
                 return False
@@ -1689,7 +1700,7 @@ async def test_minimal_stub_link_and_witnesses_new_resilience(monkeypatch):
             dialogue = DialogueManager(stub, FakeBackend(delay=0), PersonaProvider(None), memory=store)
             social = Social()
             desk = PerceptionDesk(
-                stub, social=lambda: social, places=BOOK,  # type: ignore[arg-type,return-value]
+                stub, social=lambda s=social: s, places=BOOK,  # type: ignore[arg-type,return-value]
             )
             sightings = Sightings(stub, store, desk, chronicle)
             wit = Witnesses(stub, dialogue, sightings, desk, chronicle, StoryGuard(None))

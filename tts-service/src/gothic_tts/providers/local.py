@@ -63,6 +63,7 @@ class LocalVoxCPM:
 
     def __init__(self, port: str | int = 47830, transport: httpx.AsyncBaseTransport | None = None):
         self._designing = asyncio.Lock()
+        self._primed: set[str] = set()
         self.http = httpx.AsyncClient(
             base_url=f"http://127.0.0.1:{int(port)}", timeout=30, trust_env=False, transport=transport
         )
@@ -106,7 +107,7 @@ class LocalVoxCPM:
                     raise TtsError(f"Cannot cache local voice: {err}") from err
         return replace(voice, sample=str(path), reference_text=line)
 
-    async def _stream(self, text: str, voice: Voice, on_chunk: ChunkCallback) -> float:
+    def _request(self, voice: Voice) -> tuple[dict, str]:
         options = {"retry_badcase": False, "num_inference_steps": 10, "seed": 732}
         body = {"model": "voxcpm2", "response_format": "pcm", "stream_format": "audio", "options": options}
         prefix = ""
@@ -120,6 +121,24 @@ class LocalVoxCPM:
             description = re.sub(r"[()]", "", voice.description or "A calm, slightly rough voice")
             prefix = f"({description})"
             options["seed"] = int.from_bytes(hashlib.sha256(voice.id.encode()).digest()[:4], "big") >> 1
+        return body, prefix
+
+    async def prewarm(self, voice: Voice) -> None:
+        """Encode a shared sample once while the player speaks. Discard the two-token output."""
+        if not voice.sample or voice.sample in self._primed:
+            return
+        self._primed.add(voice.sample)
+        body, _ = self._request(voice)
+        body["input"] = "."
+        body["options"]["max_tokens"] = 2
+        try:
+            async with asyncio.timeout(2):
+                (await self.http.post("/v1/audio/speech", json=body)).raise_for_status()
+        except (httpx.HTTPError, TimeoutError):
+            self._primed.discard(voice.sample)
+
+    async def _stream(self, text: str, voice: Voice, on_chunk: ChunkCallback) -> float:
+        body, prefix = self._request(voice)
         size = 0
         # Xardas already pauses naturally when given both sentences together.
         sentences = [text.strip()] if voice.id == "NONE_100_XARDAS@original" else _END.split(text.strip())
@@ -131,6 +150,8 @@ class LocalVoxCPM:
                     async for pcm in _speech(response.aiter_bytes()):
                         await on_chunk(pcm)
                         size += len(pcm)
+                    if voice.sample:
+                        self._primed.add(voice.sample)
             except httpx.HTTPError as err:
                 raise TtsError(str(err)) from err
             # The game already leaves a breath between separate lines.

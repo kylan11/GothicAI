@@ -249,6 +249,13 @@ async def test_only_the_named_recipient_can_agree_to_a_delegated_trip(monkeypatc
         assert {t.name for t in llm.calls[1][2]} == {"set_intent"}
 
 
+async def test_preview_checks_freedom_without_enabling_an_errand():
+    errands, *_ = _desk()
+    assert [t.name for t in await errands.preview_tools(LOBART)] == ["plan"]
+    assert await errands.preview_tools("NONE_100_XARDAS") == []
+    assert not errands.tools(LOBART) and not errands.goals
+
+
 async def test_what_an_errand_may_be():
     errands, link, *_ = _desk()
     snap = link.snapshots[LOBART]

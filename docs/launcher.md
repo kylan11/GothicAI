@@ -44,7 +44,9 @@ uv run --project launcher/core gothic-launcher config set llm.base_url http://12
 uv run --project launcher/core gothic-launcher config set llm.model my-model
 ```
 
-For loopback addresses, GothicAI requests one token during startup to load the model. When you look at a new NPC within eight metres, the server starts preparing the character's background and conversation history. Pressing T reuses that work or starts it if you spoke immediately. Later turns can also use the last known situation to warm the model. The server discards all warmup output. On release it checks the world again and answers your actual question. Looking at an NPC can load an idle local model, and the first reply can still take longer while it loads.
+For loopback addresses, GothicAI requests one token at startup to load the model. Look at an NPC within eight metres to let the model read their background and conversation history. If you press T immediately, preparation starts then. The first reply can still take longer if the model was idle and needs to load.
+
+On a first encounter, the server also checks whether the NPC could ask a witness, run an errand or give you a quest. It discards the model's warmup output. When you finish speaking, the server checks the current game state again before allowing any action. Later turns can reuse the previous situation.
 
 To use a personal Claude subscription instead, install Claude Code and sign in with `claude auth login`. Check the account with `claude auth status`. Clear the local model override so the launcher uses Haiku 4.5.
 
@@ -91,6 +93,8 @@ The local profile uses Voxtral to transcribe your voice and VoxCPM2 to speak NPC
 The launcher starts one server on a free loopback port and stops it when the session ends. Leave `voice.voxtral_url` empty to use this server. The profile disables remote laughter detection and uses the engine's lip sync. Existing installations can set `tts.a2f` to `off` to stream speech immediately. The `fake` face track waits for the full spoken clause. You can turn off microphone input with `voice.enabled = false` and keep NPC voices.
 
 VoxCPM2 uses the voice number Gothic assigns to the speaker. Diego and Bosper both use voice 11, so you hear the same voice when either warns you to put your weapon away. Their AI replies use the same recording and subtitle from your installed game too. For a few [English roles](../tts-service/src/gothic_tts/originals.py) the recorded dialogue sounds closer to another voice than the stock warning. The service uses the closer match for their AI replies. Acting and pronunciation can still vary.
+
+With a loopback dialogue model, pressing T also lets VoxCPM2 prepare the speaker's recording while you talk. NPCs who use the same recording share that work. If the recording is unavailable or preparation fails, the usual speech request still runs.
 
 The service builds the English cache under `voices/original/en/voxcpm/` on first use. A new character with no recorded voice takes longer to speak the first time. VoxCPM2 reads a fixed sentence in the background and saves that sample under `voices/designed/voxcpm/` for future replies. Set `tts.original_voices = false` to skip game recordings or `tts.enabled = false` for subtitles only.
 
@@ -280,6 +284,8 @@ When you first run the kernel suggests taking values from `.env` to the root of 
 **Icon** —  YouTube channel logo: red wax printing from our "G".  48 px – photo of printing on parchment, as on a channel avatar;  16–32 px – flat print from a brandbook on the same parchment. Tile holds a macOS: 824 px grid with 184 rounded on canvas 1024. In the Mac menu bar – template: print silhouette with cut "G", in the Linux tray – color flat printing. All files `src-tauri/icons/` collector [`icons-src/build.py`](../launcher/app/icons-src/build.py) from two sources next to him; team at the beginning of the script.
 
 ## Plan and log
+
+2026-12-27. The [dialogue server](../server/src/gothic_ai/dialogue_quick.py) now checks which actions are likely to be available before the first question. The [dialogue tests](../server/tests/test_dialogue.py) cover witnesses appearing or leaving while the player speaks.
 
 2026-12-27. Extended local voice references to the NPCs and shared voices in the installed game. The [speech tests](../tts-service/tests/test_local.py) check which recording goes to VoxCPM2 on successive replies.
 

@@ -13,6 +13,7 @@ from typing import Any
 from . import npc_tools
 from .dialogue_constants import CLASSIFIER_SLOT, PREWARM_CM, PREWARM_SLOTS, SURRENDER_CLASSIFIER
 from .dialogue_state import Conversation
+from .game import GameError
 from .llm import Item, LLMError, LLMEvent, Message, TextDelta, open_ahead
 from .llm.base import QUICK_SLOT
 
@@ -117,6 +118,10 @@ class DialogueQuickMixin:
             self._open_ahead(focus)  # though it has not talked lately: the words to it are on their way
             if local and not reuse:
                 self._start_local_warm(self.conversations[focus])
+            if local and self.tts is not None:
+                task = asyncio.create_task(self.tts.prewarm(self.conversations[focus].persona.voice_id))
+                self._background.add(task)
+                task.add_done_callback(self._background.discard)
         candidates = self._warm_candidates(focus)
         for npc in candidates:
             self._start_prewarm(self.conversations[npc], candidates)
@@ -139,6 +144,17 @@ class DialogueQuickMixin:
         """Prime the local model without acting. The real turn reads the world again."""
         try:
             offered = self._offered(conv.npc)
+            if not conv.warm_situation:
+                # Only preview read-only queries. Normal turn preparation can settle debts and quests.
+                for ext in self.extensions:
+                    if preview := getattr(ext, "preview_tools", None):
+                        try:
+                            async with asyncio.timeout(0.15):
+                                offered.extend(await preview(conv.npc))
+                        except (GameError, TimeoutError) as err:
+                            log.debug("%s: tool preview skipped: %s", conv.npc, err)
+                        except Exception:
+                            log.exception("%s: %s preview failed", conv.npc, type(ext).__name__)
             messages = conv.history
             if conv.warm_situation:
                 messages.append(Message("developer", conv.warm_situation))

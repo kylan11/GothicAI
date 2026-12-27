@@ -1417,6 +1417,8 @@ async def test_a_quest_of_the_scripts_given_in_a_conversation(cavalorn):
     link_cm, dialogue, chronicle, vanilla = await _cavalorn(fake, llm, cavalorn)
     try:
         dialogue.open(CAVALORN, "Кавалорн")
+        assert [t.name for t in await vanilla.preview_tools(CAVALORN)] == ["give_quest"]
+        assert not vanilla.tools(CAVALORN) and not _effects(fake, CAVALORN)
         await vanilla.prepare(CAVALORN)
         situation = vanilla.situation(CAVALORN) or ""
         # what he told of the bandits in the conversation counts: BANDITEN, a dialog of his own

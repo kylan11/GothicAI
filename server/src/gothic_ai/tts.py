@@ -12,6 +12,7 @@ import time
 import wave
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import WebSocketException
@@ -74,6 +75,16 @@ class TtsClient:
         self._ws: ClientConnection | None = None
         self._lock = asyncio.Lock()
         self._ids = itertools.count(1)
+
+    async def prewarm(self, voice_id: str) -> None:
+        """Send a local cache hint without queueing behind or holding up speech."""
+        if self._lock.locked() or urlsplit(self.url).hostname not in ("127.0.0.1", "::1", "localhost"):
+            return
+        try:
+            async with connect(self.url, open_timeout=1, close_timeout=1) as ws:
+                await ws.send(json.dumps({"type": "prewarm", "voice": {"id": voice_id}}))
+        except (OSError, WebSocketException, TimeoutError) as err:
+            log.debug("voice prewarm skipped: %s", err)
 
     async def speak(self, text: str, voice_id: str, description: str, style: str = "") -> Speech:
         """The whole line as a WAV file."""

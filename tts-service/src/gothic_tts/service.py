@@ -1,5 +1,6 @@
 """WebSocket TTS API, with original game voices prepared in the background.
 
+    client  -> service {"type":"prewarm","voice":{"id":"xardas"}} (local original only, no reply)
     client  -> service {"type":"speak","id":"7","text":"...",
                         "voice":{"id":"xardas","description":"...","preset":null},
                         "style":"say angrily with force"}
@@ -273,6 +274,14 @@ class TtsService:
                     kind = msg["type"]
                 except (ValueError, KeyError, TypeError):
                     await _send(conn, {"type": "error", "detail": "malformed message"})
+                    continue
+                if kind == "prewarm":
+                    provider = self.synthesizer.primary
+                    voice = msg.get("voice")
+                    if isinstance(provider, LocalVoxCPM) and isinstance(voice, dict):
+                        original = self.original_voices.get(str(voice.get("id", "")).casefold())
+                        if original is not None:
+                            await provider.prewarm(original)
                     continue
                 if kind != "speak":
                     await _send(

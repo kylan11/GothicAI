@@ -652,19 +652,34 @@ class VanillaQuests:
         if (checking := self.checking.get(npc)) is not None:
             offers.pop(checking.quest, None)
         self.offers[npc] = offers
+        starts = await self._available_starts(npc, state, token)
+        if self._valid(token):
+            self.starts[npc] = starts
+
+    async def preview_tools(self, npc: str) -> list[Tool]:
+        token = self._token()
+        begins = self._starts.get(npc)
+        if not begins or npc in self.starts or not self._valid(token):
+            return []
+        state = await self.link.story_state(
+            vars=sorted({q for q, _ in begins}), knows=sorted({n.id for _, n in begins})
+        )
+        if self._valid(token) and await self._available_starts(npc, state, token):
+            return [GIVE_TOOL]
+        return []
+
+    async def _available_starts(self, npc: str, state: dict[str, Any], token: Token) -> dict[str, Start]:
         starts: dict[str, Start] = {}
-        for quest, node in begins:
+        for quest, node in self._starts.get(npc, []):
             given = state.get("vars", {}).get(quest) != 0 or (state.get("knows") or {}).get(node.id)
             if given or quest in starts or quest in self.told:
                 continue
-            start = await self._start(node, quest, npc, names, token=token)
+            start = await self._start(node, quest, npc, state.get("items", {}), token=token)
             if not self._valid(token):
-                return
+                return {}
             if start is not None:
                 starts[quest] = start
-        if not self._valid(token):
-            return
-        self.starts[npc] = starts
+        return starts
 
     async def _evidence(self, npc: str, offers: list[Offer], *, token: Token | None = None) -> None:
         """What of each claim the npc can see for itself: the items the hero has on him, where the people

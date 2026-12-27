@@ -3390,6 +3390,43 @@ async def test_local_ptt_caches_only_known_focus_and_never_acts():
     conn.send.assert_not_awaited()
 
 
+@pytest.mark.parametrize("predicted", [False, True])
+async def test_local_prefill_rechecks_witnesses_without_changing_shared_tools(predicted):
+    class Contacts:
+        all_tools = (Tool("ask_witness", "Ask a witness."), Tool("where", "Locate a place."))
+        deal = Tool("propose_deal", "Offer a deal.")
+        ready = False
+
+        def tools(self, npc):
+            return [*self.all_tools, self.deal] if self.ready else [self.all_tools[1], self.deal]
+
+        async def preview_tools(self, npc):
+            return [self.all_tools[0]] if predicted else []
+
+        async def prepare(self, npc):
+            self.ready = not predicted
+
+        def situation(self, npc):
+            return None
+
+    llm = FakeBackend("Good day.", delay=0)
+    llm.warm_on_ptt = True
+    fake = FakeGame()
+    async with connected(fake) as link:
+        dm = DialogueManager(link, llm, PersonaProvider(None))
+        contacts = Contacts()
+        dm.extensions.append(contacts)
+        dm.open(HILDA, "Hilda")
+        dm.prewarm_listeners(HILDA)
+        await dm._ptt_warm
+        assert not contacts.ready
+        await dm.say_as_player(HILDA, "Hello.")
+        warm, reply = (call[2] for call in llm.calls)
+        shared, with_witness = (reply, warm) if predicted else (warm, reply)
+        assert contacts.deal in shared and contacts.all_tools[0] not in shared
+        assert with_witness == [*shared, contacts.all_tools[0]]
+
+
 async def test_local_prefill_reuses_topics_before_clock_and_refreshes_them():
     class Topics:
         title = "The road is closed."

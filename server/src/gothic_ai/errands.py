@@ -259,6 +259,11 @@ class Errands:
         npc = npc.upper()
         self._may[npc] = await self.guide.free(npc)
 
+    async def preview_tools(self, npc: str) -> list[Tool]:
+        if npc in self._may or self.social() is None:
+            return []
+        return [PLAN_TOOL] if await self.guide.free(npc) is None else []
+
     def tools(self, npc: str) -> list[Tool]:
         npc = npc.upper()
         return (
