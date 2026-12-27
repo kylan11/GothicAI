@@ -142,6 +142,8 @@ class DialogueTurnsMixin:
             situation_text += sound_said.format(sound)
         if quick:
             situation_text += "\n" + quick_hint
+        if kind == "player" and not quick and not react and getattr(self.llm, "warm_on_ptt", False):
+            conv.warm_situation = situation_text
         request: list[Item] = [*conv.history, Message("developer", situation_text), trigger]
         now = time.monotonic()
         lines = (*conv.earlier_lines, *conv.last_lines)

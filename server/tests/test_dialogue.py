@@ -3128,6 +3128,25 @@ async def test_local_ptt_caches_only_known_focus_and_never_acts():
     conn.send.assert_not_awaited()
 
 
+async def test_local_warmup_cannot_replay_an_outdated_situation():
+    llm = FakeBackend("All right.", delay=0)
+    llm.warm_on_ptt = True
+    dm = DialogueManager(GameLink(SimpleNamespace(send=AsyncMock())), llm, PersonaProvider(None))
+    conv = dm.open(XARDAS, "Xardas")
+    conv.pending.append("The hero offers a sword.")
+    await dm.say_as_player(XARDAS, "Hello.")
+    before = list(conv.history)
+    conv.pending.append("The hero puts away the sword.")
+    dm.prewarm_listeners(XARDAS)
+    await dm._ptt_warm
+    assert conv.history == before
+    assert llm.calls[1][1] == [*before, llm.calls[0][1][-2]]
+    await dm.say_as_player(XARDAS, "Goodbye.")
+    latest = llm.calls[2][1][-2].content
+    assert "puts away the sword" in latest
+    assert "offers a sword" not in latest
+
+
 async def test_local_ptt_warmup_yields_to_the_actual_reply():
     llm = FakeBackend(first=60)
     llm.warm_on_ptt = True

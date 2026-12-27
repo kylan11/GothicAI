@@ -106,11 +106,14 @@ class DialogueQuickMixin:
             self._ptt_warm = None
 
     async def _warm_dialogue(self, conv: Conversation) -> None:
-        """Cache the same tools, persona and history while the player speaks. Discard all output."""
+        """Cache the likely prompt while the player speaks. The real turn reads the world again."""
         try:
             offered = self._offered(conv.npc)
+            messages = conv.history
+            if conv.warm_situation:
+                messages.append(Message("developer", conv.warm_situation))
             async with asyncio.timeout(5), aclosing(self.llm.stream(
-                instructions=conv.persona.instructions, messages=conv.history,
+                instructions=conv.persona.instructions, messages=messages,
                 tools=self._request_tools(offered), allowed=[t.name for t in offered],
                 max_tokens=1, cache_key=conv.npc,
             )) as events:

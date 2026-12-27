@@ -56,6 +56,7 @@ class Conversation:
     voicing: asyncio.Task[None] | None = None
     intent: Intent = field(default_factory=Intent)  # what the npc wants now (set by the model)
     pending: list[str] = field(default_factory=list)  # events that came while a turn was running
+    warm_situation: str = ""  # speculative prompt only, never used to answer a turn
     calm: Intent | None = None  # the intent before an incident goal replaced it
     overlay_free_at: float = 0.0  # lines said on the move: when the last one is over
     overlay_reset: asyncio.Event = field(default_factory=asyncio.Event)
