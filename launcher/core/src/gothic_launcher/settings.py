@@ -88,10 +88,10 @@ class GameSettings(_Section):
 
 
 class LlmSettings(_Section):
-    backend: Literal["chatgpt", "openai", "local", "fake"] = Field(
+    backend: Literal["chatgpt", "claude", "openai", "local", "fake"] = Field(
         "chatgpt",
         title="Мозг NPC",
-        description="chatgpt: подписка ChatGPT; openai: ключ API; local: OpenAI-совместимый сервер",
+        description="chatgpt: ChatGPT; claude: личный Claude Code; openai: ключ API; local: сервер",
     )
     model: str | None = Field(None, title="Модель", description="Пусто: модель бэкенда по умолчанию")
     base_url: str | None = Field(None, title="Адрес API", description="Для бэкендов openai и local")

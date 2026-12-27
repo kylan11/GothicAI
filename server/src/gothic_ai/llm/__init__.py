@@ -23,15 +23,20 @@ from .base import (
     open_ahead,
     with_deadlines,
 )
+from .claude import ClaudeBackend
 from .fake import FakeBackend, FakeStep
 from .off import ModelOff, OffBackend
 from .openai_compat import OpenAICompatBackend
 from .openai_responses import OpenAIResponsesBackend
 from .siwc import ChatGPTAuth
 
-BACKENDS = ("chatgpt", "openai", "local", "off")
+BACKENDS = ("chatgpt", "claude", "openai", "local", "off")
 DEFAULT_MODELS = {
-    "chatgpt": "gpt-6.1-sol", "openai": "gpt-6.1-sol", "local": "qwen3:8b", "off": "off"
+    "chatgpt": "gpt-6.1-sol",
+    "claude": "claude-haiku-4-5",
+    "openai": "gpt-6.1-sol",
+    "local": "qwen3:8b",
+    "off": "off",
 }
 # the quick model of a fight (dialogue.py): Gemma 4 12B on llama.cpp, as server/deploy/gemma names it. A line
 # is a sentence or two; the cap keeps a small model from looping until its context is full
@@ -99,6 +104,8 @@ def make_backend(
     match kind:
         case "off":
             return OffBackend()
+        case "claude":
+            return ClaudeBackend(model, reasoning_effort or "low")
         case "chatgpt":
             return OpenAIResponsesBackend(
                 model, ChatGPTAuth(), reasoning_effort=reasoning_effort, name="chatgpt", websocket=websocket

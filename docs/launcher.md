@@ -32,6 +32,31 @@ Player voice by default recognizes Inworld STT, the backup provider — ChatGPT.
 
 Original NPC (`tts.original_voices = true` by default): the kernel transfers the TTS folder to the game, the service itself prepares snapshots without ffmpeg and clones in the background Inworld; before they are ready, invented voices sound, progress is seen in the magazine TTS. Inworld cloning no more than two voices per minute: the first preparation of all 36 takes about 18–20 minutes, with 429, the service waits and repeats the same voice without delaying the lines.
 
+### Choosing the NPC dialogue model
+
+The dialogue model receives character instructions, conversation history and game events. Speech recognition and voice synthesis have separate settings. To keep all three on your computer, use the local speech profile below and point the dialogue model at a local server that supports streaming and tool calls.
+
+Run these commands from the repository root. Replace the server address and model name with the ones your server advertises.
+
+```bash
+uv run --project launcher/core gothic-launcher config set llm.backend local
+uv run --project launcher/core gothic-launcher config set llm.base_url http://127.0.0.1:8080/v1
+uv run --project launcher/core gothic-launcher config set llm.model my-model
+```
+
+For loopback addresses, GothicAI requests one token during startup to load the model. When you hold T and look at an NPC, the server asks the model to read that NPC's background and history. It discards the warmup reply and any actions. The actual question goes to the NPC selected when you release T. The first reply can still take longer if the model unloaded while you were playing.
+
+To use a personal Claude subscription instead, install Claude Code and sign in with `claude auth login`. Check the account with `claude auth status`. Clear the local model override so the launcher uses Haiku 4.5.
+
+```bash
+uv run --project launcher/core gothic-launcher config unset llm.model
+uv run --project launcher/core gothic-launcher config unset llm.base_url
+uv run --project launcher/core gothic-launcher config set llm.backend claude
+uv run --project launcher/core gothic-launcher setup --check
+```
+
+Each Claude request uses the CLI in print mode with computer tools disabled. The game validates the requested NPC actions. Text goes to Anthropic and counts against [Claude plan usage](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan). The launcher checks for a personal login before starting. Neither dialogue backend falls back to ChatGPT.
+
 ### Local speech on Linux
 
 The local profile uses Voxtral to transcribe your voice and VoxCPM2 to speak NPC replies. No Inworld key or cloud speech fallback is configured. The NPC dialogue model is separate. The default ChatGPT profile still needs sign-in and sends conversation text to ChatGPT.
@@ -63,7 +88,7 @@ The local profile uses Voxtral to transcribe your voice and VoxCPM2 to speak NPC
 ./Setup-GothicAI.sh --game-dir "/path/to/Gothic II" --local-speech /path/to/audiocpp_server
 ```
 
-The launcher starts one server on a free loopback port and stops it when the session ends. Leave `voice.voxtral_url` empty to use this server. The profile uses volume for mouth movement and disables the remote laughter detector. You can turn off microphone input with `voice.enabled = false` and keep NPC voices.
+The launcher starts one server on a free loopback port and stops it when the session ends. Leave `voice.voxtral_url` empty to use this server. The profile disables remote laughter detection and uses the engine's lip sync. Existing installations can set `tts.a2f` to `off` to stream speech immediately. The `fake` face track waits for the full spoken clause. You can turn off microphone input with `voice.enabled = false` and keep NPC voices.
 
 On the first run, the TTS service pairs one short recording per story NPC with its subtitle from the installed game. The English cache is under `voices/original/en/voxcpm/`. Missing references and other NPCs use generated voices. Local synthesis adds pauses at sentence endings. Pronunciation and acting can vary, especially with names. Set `tts.original_voices = false` to skip recordings or `tts.enabled = false` for subtitles only.
 
@@ -227,7 +252,7 @@ All settings are described by one pydantic circuit in the kernel. The window bui
 | Section | Fields | What's getting the process |
 |---|---|---|
 | Game | game folder, developer mode, chat scale | `-g`, `--game-dir`, `-devmode`, `GOTHIC_AI_CHAT_SCALE` |
-| Brain NPC | backend (`chatgpt`, `openai`, `local`), model, address API, reasoning effort; fast-model address (decider);  Gemma (combat lines on/off, address; empty-server decider); key OpenAI | `--llm`, `--model`, `--base-url`, `--reasoning-effort`, `--decider-url`, `--quick-url`, `--no-quick`, `OPENAI_API_KEY` |
+| NPC dialogue | ChatGPT, Claude Code, OpenAI API or a local server. Optional combat model and decider. | `--llm`, `--model`, `--base-url`, `--reasoning-effort`, `--decider-url`, `--quick-url`, `--no-quick`, `OPENAI_API_KEY` |
 | Player's voice | on/off, provider (by default Inworld) and spare (ChatGPT), shared with voice key Inworld;  Voxtral address on your server, microphone | `--provider`, `--fallback`, `INWORLD_API_KEY`, `GOTHIC_VOXTRAL_URL`, `--mic-device`, `--no-voice` |
 | Voiceover NPC | on/off, provider and spare, VoxCPM2 address, volume; key Inworld | `--provider`, `--fallback`, `GOTHIC_VOXCPM_URL`, `--loudness`, `INWORLD_API_KEY`, `--no-tts` |
 
@@ -253,6 +278,8 @@ When you first run the kernel suggests taking values from `.env` to the root of 
 **Icon** —  YouTube channel logo: red wax printing from our "G".  48 px – photo of printing on parchment, as on a channel avatar;  16–32 px – flat print from a brandbook on the same parchment. Tile holds a macOS: 824 px grid with 184 rounded on canvas 1024. In the Mac menu bar – template: print silhouette with cut "G", in the Linux tray – color flat printing. All files `src-tauri/icons/` collector [`icons-src/build.py`](../launcher/app/icons-src/build.py) from two sources next to him; team at the beginning of the script.
 
 ## Plan and log
+
+2026-12-27. Added Claude Code for personal accounts and prompt caching during push-to-talk for loopback models. Local speech now streams with the engine's lip sync.
 
 2026-12-27. Added the local speech profile for VoxCPM2 and Voxtral. The launcher manages one audio.cpp process for both services and for the speech tests.
 

@@ -273,6 +273,7 @@ class DialogueManager(
         self._spoke_at: dict[str, float] = {}  # includes scenes before a conversation is opened
         self.quick_first_s, self.quick_idle_s = QUICK_FIRST_S, QUICK_IDLE_S
         self._prewarms: dict[str, asyncio.Task[None]] = {}  # npc -> filling the quick model's cache
+        self._ptt_warm: asyncio.Task[None] | None = None
         self._prewarm_history: dict[str, list[Message]] = {}  # pending or warmed histories
         self._quick_slots: dict[str, int] = {}
         self._quick_used: dict[str, int] = {}
@@ -362,6 +363,7 @@ class DialogueManager(
             for task in self._prewarms.values():
                 task.cancel()
             self._prewarms.clear()
+            self._cancel_ptt_warm()
             self._prewarm_history.clear()
             self._quick_slots.clear()
             self._quick_used.clear()
@@ -537,6 +539,7 @@ class DialogueManager(
 
     def _reply(self, conv: Conversation, turn: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
         """The npc's turn; once it is over, its history (grown by it) warms the quick model."""
+        self._cancel_ptt_warm()
         if svm := self._svm_tasks.get(conv.npc):
             svm.cancel()
         conv.hushed.update(conv.bark_pending)

@@ -6,6 +6,8 @@ Manual live model checks are separate from automatic regression: [teams, cases a
 
 | Feature | How to disable | Module | Verification | Document |
 |---|---|---|---|---|
+| Claude Code dialogue on a personal subscription | Change `--llm claude` to another backend | `llm/claude.py` | `test_llm_claude.py` | [Launcher](../launcher.md#choosing-the-npc-dialogue-model) |
+| Load the local model at startup and cache the focused NPC's prompt while T is held | Use an external server or another backend | `llm/openai_compat.py`, `dialogue_quick.py` | `test_dialogue.py`, `test_llm_items.py` | [Launcher](../launcher.md#choosing-the-npc-dialogue-model) |
 | Optional local Voxtral recognition and VoxCPM2 speech with references from the installed game | Select other providers or disable `voice.enabled` and `tts.enabled` | `launcher/core`, `asr-service`, `tts-service` | `test_commands.py`, `test_local.py`, `test_windows.py` | [Local speech](../launcher.md#local-speech-on-linux) |
 | English, Polish and Russian NPC speech and conversation notices | Override with `game.language` or `GAME_LANG` | Launcher, ASR client, Inworld TTS | Launcher, dialogue, lore, voice and Inworld tests | [Launcher](../launcher.md) |
 | Live PCM microphone or WAV in silent speech track hero, 20 ms; ASR and delivery is independent | `--no-player-face`, launcher `voice.player_face = false` | `voice_audio.py`, `voice.py`, `ai_bridge/playervoice.*` | `test_voice.py`, `test_protocol.py`, `gothic-facerig-test`; e2e `m5e` (`scenarios/basics.py:m5e_talk`) | [Protocol v64](../protocol.md#players-live-voice-v64) |

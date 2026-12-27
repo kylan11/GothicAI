@@ -94,9 +94,22 @@ def lines_from_messages(messages: Iterable[tuple[bytes, str]]) -> dict[str, str]
     return lines
 
 
+# The companions have class names in scripts and personal names in the dialogue archive.
+_COMPANIONS = {
+    "PC_PSIONIC": "LESTER", "PC_PSIONIC_DI": "LESTER",
+    "PC_FIGHTER_OW": "GORNOW", "PC_FIGHTER_DJG": "GORNDJG", "PC_FIGHTER_DI": "GORN",
+    "PC_FIGHTER_NW_VOR_DJG": "GORNNW", "PC_FIGHTER_NW_NACH_DJG": "GORNNW",
+    "PC_THIEFOW": "DIEGOOW", "PC_THIEF_NW": "DIEGONW", "PC_THIEF_DI": "DIEGODI",
+    "PC_MAGE_OW": "MILTENOW", "PC_MAGE_NW": "MILTENNW", "PC_MAGE_DI": "MILTEN",
+}
+
+
 def npc_dialog_key(symbol: str) -> str:
     """`NONE_100_XARDAS` -> `XARDAS`, `VLK_408_JORA` -> `JORA`: the part after the numeric id."""
-    parts = script_symbol(symbol).split("_")
+    symbol = script_symbol(symbol)
+    if symbol in _COMPANIONS:
+        return _COMPANIONS[symbol]
+    parts = symbol.split("_")
     for i, part in enumerate(parts):
         if part.isdigit():
             return "_".join(parts[i + 1 :])

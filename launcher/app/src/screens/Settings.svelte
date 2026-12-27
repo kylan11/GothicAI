@@ -50,7 +50,7 @@
         {#if s.llm.backend === "local" || s.llm.backend === "openai"}
           <Setting key="llm.base_url" placeholder="http://127.0.0.1:1234/v1" mono />
         {/if}
-        <Setting key="llm.model" placeholder="по умолчанию" />
+        <Setting key="llm.model" placeholder={s.llm.backend === "claude" ? "claude-haiku-4-5" : "по умолчанию"} />
         <Setting key="llm.reasoning_effort" kind="choice" options={EFFORT} />
         <Reach part={launcher.providers?.brain} />
       {:else if tab === "voice"}

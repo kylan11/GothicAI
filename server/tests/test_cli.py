@@ -23,12 +23,12 @@ from gothic_ai.scenarios import dispatch
         "bandit_parley", "bandit_bounty", "road_bandits", "calm", "companion", "neural-talk",
         "rescue", "rescue_self",
     )],
-    ("haggle", "auto", "scenario haggle is live: set LLM=chatgpt|openai|local"),
+    ("haggle", "auto", "scenario haggle is live: set LLM=chatgpt|claude|openai|local"),
     ("m0", "fake", "invalid choice: 'fake'"),
     ("m0", "chatgpt", "scenario m0 requires --llm off"),
     ("deal", "chatgpt", "scenario deal requires --llm off"),
-    ("haggle", "off", "scenario haggle is live: set LLM=chatgpt|openai|local"),
-    *[(scenario, llm, f"scenario {scenario} is live: set LLM=chatgpt|openai|local")
+    ("haggle", "off", "scenario haggle is live: set LLM=chatgpt|claude|openai|local"),
+    *[(scenario, llm, f"scenario {scenario} is live: set LLM=chatgpt|claude|openai|local")
       for scenario in ("live_lies", "live_deals", "live_npc", "live_director")
       for llm in ("auto", "off")],
     *[(scenario, "chatgpt", "chatgpt") for scenario in ("live_npc", "live_director")],
@@ -332,7 +332,7 @@ def test_cards_command_generates_from_the_connected_world(monkeypatch, capsys):
     with pytest.raises(SystemExit) as exit:
         cli.main()
     assert exit.value.code == 2
-    assert "cards requires --llm chatgpt|openai|local" in capsys.readouterr().err
+    assert "cards requires --llm chatgpt|claude|openai|local" in capsys.readouterr().err
 
 
 def test_story_graph_is_optional_before_the_game_publishes_its_base(tmp_path, monkeypatch, caplog):
@@ -1039,7 +1039,7 @@ def test_cli_validate_args_and_dispatch_command(monkeypatch, capsys):
         (["serve", "--llm", "auto"], "--llm auto requires --scenario"),
         (["serve", "--scenario", "haggle", "--llm", "auto"], "scenario haggle is live"),
         (["serve", "--scenario", "m0", "--llm", "chatgpt"], "scenario m0 requires --llm off"),
-        (["cards", "--llm", "off"], "cards requires --llm chatgpt|openai|local"),
+        (["cards", "--llm", "off"], "cards requires --llm chatgpt|claude|openai|local"),
     ):
         parsed = parser.parse_args(argv)
         with pytest.raises(SystemExit) as exc:

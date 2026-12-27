@@ -3,6 +3,7 @@ type Option = { value: string; label: string };
 
 export const LLM_BACKENDS: Option[] = [
   { value: "chatgpt", label: "Подписка ChatGPT" },
+  { value: "claude", label: "Личная подписка Claude через Claude Code" },
   { value: "openai", label: "Ключ OpenAI" },
   { value: "local", label: "Свой сервер, OpenAI-совместимый" },
   { value: "fake", label: "Заглушка, без модели" },

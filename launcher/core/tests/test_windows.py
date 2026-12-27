@@ -758,3 +758,21 @@ def test_local_speech_validates_before_replacing_existing_settings(setup_env, tm
     saved = Config.load(setup_env.dir)
     assert saved.settings.llm.backend == "local"
     assert saved.settings.tts.provider == "voxcpm-local"
+
+
+def test_claude_setup_keeps_local_speech_and_skips_chatgpt(setup_env, tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "login", lambda _: pytest.fail("unexpected ChatGPT sign-in"))
+    monkeypatch.setattr(checks.claude, "login_error", lambda: None)
+    folder = _stock_installation(tmp_path / "Gothic II", monkeypatch)
+    exe = tmp_path / "audiocpp_server"
+    exe.touch(mode=0o755)
+    (tmp_path / "server.json").write_text("{}")
+    setup_env.set("llm.backend", "claude")
+    setup_env.save()
+    cli.setup(setup_args(game_dir=str(folder), local_speech=exe))
+    saved = Config.load(setup_env.dir)
+    assert cli._providers_in_use(saved) == {"claude", "none", "voxcpm-local", "voxtral"}
+    cli._require_credentials(saved)
+    monkeypatch.setattr(checks.claude, "login_error", lambda: "Sign in first")
+    with pytest.raises(LaunchError, match="Sign in first"):
+        cli._require_credentials(saved)

@@ -60,9 +60,10 @@
     "properties": {
      "backend": {
       "default": "chatgpt",
-      "description": "chatgpt: подписка ChatGPT; openai: ключ API; local: OpenAI-совместимый сервер",
+      "description": "chatgpt: ChatGPT; claude: личный Claude Code; openai: ключ API; local: сервер",
       "enum": [
        "chatgpt",
+       "claude",
        "openai",
        "local",
        "fake"

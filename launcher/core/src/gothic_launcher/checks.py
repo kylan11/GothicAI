@@ -19,6 +19,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
+from gothic_common import claude
 from gothic_common.constants import INWORLD_CHECK_TEXT, INWORLD_LOCALES
 
 from . import base
@@ -463,11 +464,18 @@ async def providers(config: Config, transport: httpx.AsyncBaseTransport | None =
     }
 
 
+def claude_login() -> Check:
+    error = claude.login_error()
+    return Check("claude", error is None, "Claude Code", error or "Personal subscription signed in")
+
+
 async def _llm(config: Config, http: httpx.AsyncClient) -> Check:
     llm = config.settings.llm
     match llm.backend:
         case "chatgpt":
             return _chatgpt("chatgpt", "Подписка ChatGPT")
+        case "claude":
+            return await asyncio.to_thread(claude_login)
         case "openai":
             ok = bool(config.secrets.openai_api_key)
             return Check("openai", ok, "Ключ OpenAI", "Ключ задан" if ok else "Ключ не задан")

@@ -84,13 +84,40 @@ class DialogueQuickMixin:
         """Push-to-talk warms up to three npc's: the focused one (even before a first conversation)
         and the nearest recent partners or fighters. Focus goes last, freshest in the three slots."""
         focus = focus.upper() if focus else None
-        if focus in self._nearby and focus not in self.conversations and hasattr(self.quick, "prewarm"):
+        self._cancel_ptt_warm()
+        local = getattr(self.llm, "warm_on_ptt", False)
+        can_warm = local or hasattr(self.quick, "prewarm")
+        if focus in self._nearby and focus not in self.conversations and can_warm:
             self.open(focus, self._nearby[focus][0], warm=False)
         if focus in self.conversations:
             self._open_ahead(focus)  # though it has not talked lately: the words to it are on their way
+            if local:
+                task = asyncio.create_task(self._warm_dialogue(self.conversations[focus]))
+                self._ptt_warm = task
+                self._background.add(task)
+                task.add_done_callback(self._background.discard)
         candidates = self._warm_candidates(focus)
         for npc in candidates:
             self._start_prewarm(self.conversations[npc], candidates)
+
+    def _cancel_ptt_warm(self) -> None:
+        if self._ptt_warm is not None:
+            self._ptt_warm.cancel()
+            self._ptt_warm = None
+
+    async def _warm_dialogue(self, conv: Conversation) -> None:
+        """Cache the same tools, persona and history while the player speaks. Discard all output."""
+        try:
+            offered = self._offered(conv.npc)
+            async with asyncio.timeout(5), aclosing(self.llm.stream(
+                instructions=conv.persona.instructions, messages=conv.history,
+                tools=self._request_tools(offered), allowed=[t.name for t in offered],
+                max_tokens=1, cache_key=conv.npc,
+            )) as events:
+                async for _ in events:
+                    pass
+        except (LLMError, TimeoutError) as err:
+            log.debug("%s: local prompt warmup skipped: %s", conv.npc, err)
 
     def _open_ahead(self, npc: str) -> None:
         """The conversational model's connection for the npc, opened before its turn (openai_responses.py)."""

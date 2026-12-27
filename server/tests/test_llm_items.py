@@ -318,3 +318,21 @@ def test_the_quick_model_is_on_wherever_the_decider_is():
     assert quick_url(None, "ws://gpu-host:47832") == "http://gpu-host:47834/v1"  # the same GPU server
     assert quick_url("http://other:9000/v1", "ws://gpu-host:47832") == "http://other:9000/v1"
     assert quick_url(None, None) is None
+
+
+@pytest.mark.parametrize(("address", "local"), [
+    ("http://127.0.0.1:8080/v1", True), ("http://[::1]:8080/v1", True), ("http://localhost/v1", True),
+    ("https://example.org/v1", False), ("https://localhost.example.org/v1", False),
+])
+async def test_only_loopback_models_preload_on_start_and_push_to_talk(address, local, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from gothic_ai.cli import _warm_local
+    from gothic_ai.llm import make_backend
+
+    backend = make_backend("local", base_url=address)
+    monkeypatch.setattr(backend, "prewarm", AsyncMock())
+    await _warm_local(backend)
+    assert backend.warm_on_ptt is local
+    assert backend.prewarm.await_count == int(local)
+    await backend.aclose()

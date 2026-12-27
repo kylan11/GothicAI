@@ -267,7 +267,7 @@ def local_speech(executable: Path) -> dict[str, Any]:
         "voice.enabled": True, "voice.provider": "voxtral", "voice.fallback": "none",
         "voice.voxtral_url": None, "voice.laughter_url": None,
         "tts.enabled": True, "tts.provider": "voxcpm-local", "tts.fallback": "none",
-        "tts.original_voices": True, "tts.a2f": "fake",
+        "tts.original_voices": True, "tts.a2f": "off",
     }
 
 
@@ -400,6 +400,8 @@ def _preflight(config: Config) -> int:
             missing.append(audio.detail)
     if "chatgpt" in providers and not CHATGPT_TOKENS.is_file():
         missing.append(f"Нет входа в ChatGPT. Запустите {hint}.")
+    if "claude" in providers and not (login := checks.claude_login()).ok:
+        missing.append(login.detail)
     if "inworld" in providers and not config.secrets.inworld_api_key:
         missing.append(f"Не задан ключ Inworld. Запустите {hint}.")
     if "openai" in providers and not config.secrets.openai_api_key:
@@ -638,6 +640,8 @@ def _require_credentials(config: Config) -> None:
     missing = []
     if "chatgpt" in providers and not CHATGPT_TOKENS.is_file():
         missing.append("not signed in to ChatGPT: run `gothic-launcher login` on this computer")
+    if "claude" in providers and not (login := checks.claude_login()).ok:
+        missing.append(login.detail)
     if "openai" in providers and not config.secrets.openai_api_key:
         missing.append("OpenAI API key is missing: run `gothic-launcher config set secrets.openai_api_key`")
     if "inworld" in providers and not config.secrets.inworld_api_key:

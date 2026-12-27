@@ -409,6 +409,15 @@ def test_npc_dialog_key():
     assert npc_dialog_key("NONE_100_XARDAS") == "XARDAS"
     assert npc_dialog_key("VLK_408_Jora") == "JORA"
     assert npc_dialog_key("PC_Hero") == "HERO"
+    assert npc_dialog_key("PC_Mage_OW") == "MILTENOW"
+    assert npc_dialog_key("PC_Thief_NW") == "DIEGONW"
+
+
+def test_companions_receive_their_own_dialogue():
+    lines = {"DIA_LESTER_HI_12_00": "Hello!", "DIA_LESTER_HI_15_01": "Hero",
+             "DIA_DJG_HI_04_02": "Someone else", "DIA_GORNNW_HI_05_03": "Friend!"}
+    assert npc_lines(lines, "PC_PSIONIC") == [("DIA_LESTER_HI_12_00", "Hello!")]
+    assert npc_lines(lines, "PC_FIGHTER_NW_VOR_DJG") == [("DIA_GORNNW_HI_05_03", "Friend!")]
 
 
 @pytest.mark.parametrize(("lang", "spoken"), [("ru", "Russian"), ("pl", "Polish"), ("en", "English")])

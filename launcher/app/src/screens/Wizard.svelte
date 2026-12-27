@@ -33,6 +33,12 @@
   const otherProblems = $derived(s.problems.filter((p) => !p.startsWith("game folder") && !p.includes("has no Data")));
 
   // step 2: one reply from the brain
+  const brains = [
+    { value: "chatgpt", title: "Подписка ChatGPT", text: "Вход через браузер. Реплики тратят лимит подписки." },
+    { value: "claude", title: "Подписка Claude", text: "Войдите в личный аккаунт через claude auth login. Реплики тратят лимит подписки." },
+    { value: "local", title: "Свой сервер", text: "Укажите адрес и модель. Ключ API не нужен." },
+    { value: "openai", title: "Ключ API", text: "OpenAI или совместимый сервер, свой адрес и ключ." },
+  ];
   type Reply = { text: string; first_token_s: number; total_s: number; llm: string; model: string | null };
   let reply = $state<Reply | null>(null);
   let testing = $state(false);
@@ -110,7 +116,7 @@
       <p class="muted">Языковая модель пишет реплики и решает, что NPC сделает.</p>
       <fieldset class="cards">
         <legend class="sr">Чем думают NPC</legend>
-        {#each [{ value: "chatgpt", title: "Подписка ChatGPT", text: "Вход через браузер. Реплики тратят лимит подписки." }, { value: "openai", title: "Ключ API", text: "OpenAI или совместимый сервер, свой адрес и ключ." }] as card (card.value)}
+        {#each brains as card (card.value)}
           <label class="card" class:selected={s.settings.llm.backend === card.value}>
             <span class="pick">
               <input type="radio" name="backend" checked={s.settings.llm.backend === card.value} onchange={() => launcher.set("llm.backend", card.value)} />
@@ -122,9 +128,15 @@
       </fieldset>
       {#if s.settings.llm.backend === "chatgpt"}
         <SignIn />
-      {:else}
+      {:else if s.settings.llm.backend === "openai"}
         <Setting key="secrets.openai_api_key" kind="secret" />
         <Setting key="llm.base_url" placeholder="https://api.openai.com/v1" mono />
+      {:else if s.settings.llm.backend === "local"}
+        <Setting key="llm.base_url" placeholder="http://127.0.0.1:8080/v1" mono />
+      {/if}
+      {#if s.settings.llm.backend === "local" || s.settings.llm.backend === "claude"}
+        <Setting key="llm.model" placeholder={s.settings.llm.backend === "claude" ? "claude-haiku-4-5" : "по умолчанию"} />
+        <Reach part={launcher.providers?.brain} />
       {/if}
       <section class="test panel" aria-labelledby="test-title">
         <div class="test-head">

@@ -3103,3 +3103,40 @@ async def test_surrender_probe_keeps_its_deadline_when_the_request_swallows_the_
     assert dialogue._quick_busy[slot] == 1  # held until the request really ends
     await asyncio.wait_for(answered.wait(), 1)
     await _until(lambda: dialogue._quick_busy[slot] == 0)
+
+
+async def test_local_ptt_caches_only_known_focus_and_never_acts():
+    class Quest(HiddenQuestTool):
+        def tools(self, npc):
+            return [Tool("give_quest", "Temporary description.")]
+
+    llm = FakeBackend("Do not say this.", tool_calls=[ToolCall("give_item", {})], delay=0)
+    llm.warm_on_ptt = True
+    conn = SimpleNamespace(send=AsyncMock())
+    dm = DialogueManager(GameLink(conn), llm, PersonaProvider(None))
+    dm.extensions.append(Quest())
+    dm.prewarm_listeners("UNKNOWN")
+    assert dm._ptt_warm is None
+    dm._nearby[XARDAS] = ("Xardas", 100)
+    dm.prewarm_listeners(XARDAS.lower())
+    await dm._ptt_warm
+    conv = dm.conversations[XARDAS]
+    assert llm.calls == [(conv.persona.instructions, [], [*dm._offered(XARDAS)[:-1], Quest.all_tools[0]])]
+    assert llm.sent_tools[0] == dm._request_tools(dm._offered(XARDAS))
+    assert llm.max_token_limits == [1]
+    assert not conv.history
+    conn.send.assert_not_awaited()
+
+
+async def test_local_ptt_warmup_yields_to_the_actual_reply():
+    llm = FakeBackend(first=60)
+    llm.warm_on_ptt = True
+    dm = DialogueManager(GameLink(SimpleNamespace(send=AsyncMock())), llm, PersonaProvider(None))
+    dm.open(XARDAS, "Xardas")
+    dm.prewarm_listeners(XARDAS)
+    warm = dm._ptt_warm
+    await _until(lambda: llm.calls)
+    llm.first = llm.delay = 0
+    await dm.say_as_player(XARDAS, "Hello.")
+    assert warm.cancelled()
+    assert llm.max_token_limits == [1, None]

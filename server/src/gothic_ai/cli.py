@@ -112,6 +112,18 @@ def _backend(args: argparse.Namespace) -> LLMBackend:
     )
 
 
+async def _warm_local(llm: LLMBackend) -> None:
+    """Load a loopback model during startup so the first conversation needn't wait for it."""
+    warm = getattr(llm, "prewarm", None)
+    if not getattr(llm, "warm_on_ptt", False) or warm is None:
+        return
+    try:
+        async with asyncio.timeout(60):
+            await warm(instructions="Reply with one word.", messages=[Message("user", "Hello")])
+    except (LLMError, TimeoutError) as err:
+        log.warning("Local model warmup failed: %s", err)
+
+
 def _audio_source(args: argparse.Namespace) -> AudioSource:
     if args.voice_file:
         return WavSource(args.voice_file)
@@ -258,10 +270,12 @@ async def serve(args: argparse.Namespace) -> int:
         await run_session(env, link)
 
     server = GameServer(args.host, args.port, on_link)
+    warm = asyncio.create_task(_warm_local(llm))
     tasks = [asyncio.create_task(server.serve_forever()), asyncio.create_task(done.wait())]
     if not args.no_console:
         tasks.append(asyncio.create_task(Console(server, state, args.npc).run()))
     finished, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    tasks.append(warm)
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
@@ -957,7 +971,7 @@ def _add_llm_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--llm", choices=(*BACKENDS, "auto"), default=os.environ.get("GOTHIC_AI_LLM", "chatgpt"))
     p.add_argument("--model", help="model id (default depends on the backend)")
     p.add_argument("--base-url", help="API base url (openai/local backends)")
-    p.add_argument("--reasoning-effort", default="low", help="reasoning effort for Responses models")
+    p.add_argument("--reasoning-effort", default="low", help="effort for Responses models and Claude Code")
     p.add_argument(
         "--no-websocket",
         action="store_true",
@@ -1504,9 +1518,9 @@ def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
         elif scenario not in LIVE:
             parser.error(f"scenario {scenario} has no model group (docs/e2e.md)")
     if scenario in LIVE and args.llm in {"auto", "off"}:
-        parser.error(f"scenario {scenario} is live: set LLM=chatgpt|openai|local")
+        parser.error(f"scenario {scenario} is live: set LLM=chatgpt|claude|openai|local")
     if args.command == "cards" and args.llm == "off":
-        parser.error("cards requires --llm chatgpt|openai|local")
+        parser.error("cards requires --llm chatgpt|claude|openai|local")
     if scenario in OFF | GIVEN and args.llm != "off":
         parser.error(f"scenario {scenario} requires --llm off")
 

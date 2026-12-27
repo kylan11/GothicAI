@@ -46,6 +46,7 @@ class OpenAICompatBackend:
         self.model = model
         self.max_tokens = max_tokens
         self._client = AsyncOpenAI(api_key=api_key, base_url=base_url, max_retries=0)
+        self.warm_on_ptt = name == "local" and self._client.base_url.host in ("127.0.0.1", "::1", "localhost")
         self._id_slot_supported = True
         self.timings: dict[int, dict[str, Any]] = {}
 
