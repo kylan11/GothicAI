@@ -15,7 +15,7 @@ Concurrent sessions have picked the same number while another PR was pending. Re
 
 Reservations
 
-None.
+v71 — reserved: main (skip the current AI dialogue line)
 
 ### Changes by version
 
