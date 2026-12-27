@@ -186,6 +186,9 @@ def bandit_graph(tmp_path: Path) -> StoryGraph:
 class _Link:
     world = "NEWWORLD.ZEN"
 
+    def __init__(self):
+        self.listeners = []
+
 
 def _view(graph: StoryGraph, knows: set[str] = frozenset(), **vars: int):
     k = Knowledge(_Link(), graph)  # type: ignore[arg-type]
@@ -247,7 +250,7 @@ def test_what_lobart_knows_in_chapter_1(graph):
 
 
 def test_after_the_hero_took_the_job(graph):
-    _, view = _view(graph, knows={"DIA_LOBART_HALLO", "DIA_LOBART_WORKNOW"}, MIS_LOBART_RUEBEN=1)
+    k, view = _view(graph, knows={"DIA_LOBART_HALLO", "DIA_LOBART_WORKNOW"}, MIS_LOBART_RUEBEN=1)
     assert [t.node.id for t in view.told] == ["DIA_LOBART_HALLO", "DIA_LOBART_WORKNOW"]
     assert [(t.node.id, t.sure) for t in view.open] == [
         ("DIA_LOBART_MOREWORK", True),
@@ -255,7 +258,87 @@ def test_after_the_hero_took_the_job(graph):
     ]
     text = brief(view)
     assert "«Убрать поле репы»: in progress. Details: Лобарт хочет, чтобы я собрал репу." in text
-    assert "- «Вот твоя репа!»\n" in text  # it waits for the turnips: the topic, not what he'd say then
+    assert "Вот твоя репа!" not in text
+    assert k.recall(LOBART, "Отнеси") is None
+
+
+async def test_item_checks_in_helpers_and_choices_follow_the_live_branch(graph):
+    node = graph.nodes["DIA_LOBART_RUEBENRUNNING"]
+    graph.functions["C_HARVEST"] = {"lifted": True, "body": HAS_20}
+    harvest = ["fn", "C_HARVEST"]
+    node.condition = ["||", harvest, ["var", "ALREADY_DELIVERED"]]
+    node.effects = [
+        _line("You've brought the harvest.", when=harvest),
+        _line("You gave the harvest to my wife.", when=["!", harvest]),
+    ]
+    graph.nodes["DIA_LOBART_WORKNOW"].effects[-1]["when"] = harvest
+    fake = FakeGame()
+    fake.vars = {"ALREADY_DELIVERED": 0, "KAPITEL": 1}
+    async with connected(fake) as link:
+        k = Knowledge(link, graph)
+        fake.hero_items["ITPL_BEET"] = 19
+        await k.prepare(LOBART)
+        assert k.recall(LOBART, "harvest") is None
+        assert k.recall(LOBART, "Двадцать") is None
+        assert "Вот твоя репа" not in k.situation(LOBART)
+        fake.hero_items["ITPL_BEET"] = 20
+        await k.prepare(LOBART)
+        result = k.recall(LOBART, "harvest")
+        assert "brought" in result and "wife" not in result
+        assert "Двадцать" in k.recall(LOBART, "Двадцать")
+        fake.hero_items.clear()
+        fake.vars["ALREADY_DELIVERED"] = 1
+        await k.prepare(LOBART)
+        result = k.recall(LOBART, "harvest")
+        assert "wife" in result and "brought" not in result
+        assert len([m for m in fake.story if m["type"] == "story_eval"]) == 3
+        fake.known.add(node.id)
+        await k.prepare(LOBART)
+        assert k.recall(LOBART, "harvest") is None
+
+
+async def test_failed_refresh_does_not_repeat_old_knowledge(graph, monkeypatch):
+    async def timeout(*args, **kwargs):
+        raise TimeoutError
+
+    async with connected(FakeGame()) as link:
+        k = Knowledge(link, graph)
+        await k.prepare(LOBART)
+        assert LOBART in k.views
+        monkeypatch.setattr(link, "story_eval", timeout)
+        with pytest.raises(TimeoutError):
+            await k.prepare(LOBART)
+        assert LOBART not in k.views
+
+
+def test_unknown_conditions_do_not_supply_alternative_lines_or_journal_history(graph):
+    node = graph.nodes["DIA_LOBART_WORKNOW"]
+    guard = ["var", "UNAVAILABLE"]
+    node.effects += [
+        _line("Contraband confiscated.", when=guard),
+        _line("Contraband returned.", when=["!", guard]),
+        {"do": "journal_entry", "topic": "TOPIC_RUEBEN", "text": "Contraband.", "when": guard},
+    ]
+    k, view = _view(graph, knows={node.id}, MIS_LOBART_RUEBEN=1)
+    assert "Contraband" not in brief(view)
+    assert "Contraband" not in k.recall(LOBART, "работа")
+    assert k.recall(LOBART, "contraband") is None
+
+
+def test_followup_recovers_the_relevant_passage_beyond_the_short_summary(graph):
+    node = graph.nodes["DIA_LOBART_WORKNOW"]
+    node.effects += [
+        _line("The fields stretch all the way to the city. " * 5),
+        _line("Find the missing courier."),
+        _line("He was last seen at the mill."),
+        _line("I found him already.", "OTHER"),
+        _line("Then go home."),
+    ]
+    k, view = _view(graph, knows={node.id})
+    assert "courier" not in brief(view)
+    context = k.question_context(LOBART, "What about the missing courier?")
+    assert "courier" in context and "mill" in context and "found" not in context and "home" not in context
+    assert k.question_context(LOBART, "What about the neighbors?") is None
 
 
 def test_chapter_3(graph):
@@ -332,6 +415,7 @@ async def test_branch_disable_enable_and_load_change_npc_knowledge(bandit_graph)
         # Loading the save made after disable forgets the later enable.
         await fake.send(type="session", branch="B", parent="A", parent_seq=1, reason="load")
         await _until(lambda: patches.branch == "B" and len(fake.graph) == 4)
+        assert not knowledge.views
         await knowledge.prepare(BRAGO)
         assert "Это он, точно" not in knowledge.situation(BRAGO)
         assert knowledge.recall(BRAGO, "Это он, точно") is None
@@ -395,6 +479,55 @@ def real_graph():
     if not path.exists():
         pytest.skip("no story graph of the game on this machine")
     return load(path)
+
+
+def test_original_speech_examples_do_not_reveal_later_chapters_or_choices(graph, tmp_path):
+    work = graph.nodes["DIA_LOBART_WORKNOW"]
+    work.condition = _chapter("<", 3)
+    work.effects = [
+        {**_line("Early"), "id": "DIA_LOBART_WORK_05_01"},
+        {**_line("Reward", when=HAS_20), "id": "DIA_LOBART_WORK_05_02"},
+    ]
+    graph.nodes["DIA_LOBART_KAP3"].effects[0]["id"] = "DIA_LOBART_KAP3_05_03"
+    graph.nodes["DIA_LOBART_WORKNOW_OK"].effects[-1]["id"] = "DIA_LOBART_CHOICE_05_04"
+    provider = PersonaProvider(tmp_path, graph=graph)
+    provider._lines = {
+        "DIA_LOBART_WORK_05_01": "Early",
+        "DIA_LOBART_WORK_05_02": "Reward",
+        "DIA_LOBART_KAP3_05_03": "Later",
+        "DIA_LOBART_CHOICE_05_04": "Choice",
+    }
+    assert provider._original(LOBART) == (("Early",), "05")
+
+
+async def test_xardas_cannot_recall_an_unplayed_artifact_outcome(real_graph):
+    npc, ending = "NONE_100_XARDAS", "DIA_ADDON_XARDAS_ADDONSUCCESS"
+    fake = FakeGame()
+    fake.vars = {"KAPITEL": 1, "SATURAS_KLAUEINSMEER": 0}
+    fake.known = {"DIA_XARDAS_HELLO", "DIA_XARDAS_TODO", "DIA_XARDAS_WEAPON"}
+    lines = {key: text for _, key, text in real_graph.nodes[ending].lines()}
+    kept, surrendered = lines[ending + "_14_09"], lines[ending + "_15_12"]
+    query = "artifact of Beliar, what Xardas knows about it"
+    async with connected(fake) as link:
+        k = Knowledge(link, real_graph)
+        await k.prepare(npc)
+        assert ending not in {t.node.id for t in k.views[npc].open}
+        assert real_graph.nodes[ending].description not in k.situation(npc)
+        assert surrendered not in (k.recall(npc, query) or "")
+        if "Beliar" in real_graph.nodes["DIA_XARDAS_TODO"].lines()[-2][-1]:
+            question = "Can you tell me more about this artifact of Beliar?"
+            passage = k.question_context(npc, question)
+            assert "Eye of Innos" in passage and "Claw" not in passage
+        for item in ("ITMW_BELIARWEAPON_RAVEN", "ITRU_BELIARSRAGE"):
+            fake.hero_items = {item: 1}
+            await k.prepare(npc)
+            answer = k.recall(npc, real_graph.nodes[ending].description)
+            assert kept in answer and surrendered not in answer
+        fake.hero_items.clear()
+        fake.vars["SATURAS_KLAUEINSMEER"] = 1
+        await k.prepare(npc)
+        answer = k.recall(npc, real_graph.nodes[ending].description)
+        assert surrendered in answer and kept not in answer
 
 
 @pytest.mark.parametrize("npc", ["SLD_840_ALVARES", "SLD_841_ENGARDO"])

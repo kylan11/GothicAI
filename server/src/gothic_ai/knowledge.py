@@ -4,8 +4,8 @@
 An npc knows its own dialogs, the quests they move or read, and the talk of its guild: the ambient dialogs
 the scripts give nameless people («Что новенького?», lines by chapter). What it may know is filtered by
 where the story is, not by the situation. The chapter, quest variables, the other npc's dialogs the hero
-has heard and who is dead come from the game (story_state). Items, distances, the time, aivars and the
-like are unknown and hide nothing. So each of its dialogs is
+has heard and who is dead come from the game (story_state). The game also checks the hero's inventory
+for items used in the dialogue conditions (story_eval). Each dialog is
 - told: the hero has heard it, the npc said it to him;
 - open: by the story its condition is not false, the npc could tell it if asked;
 - hidden: the future (a later chapter, the reward for a quest not begun).
@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .gamedata.storygraph import QUEST_STATES, Expr, Node, Quest, StoryGraph, walk
+from .protocol import GameMessage, Loading, Session
 from .validator import Patches
 
 if TYPE_CHECKING:
@@ -90,6 +91,7 @@ class StoryState:
     knows: dict[str, bool] = field(default_factory=dict)  # dialog -> the hero has heard it
     npcs: dict[str, dict[str, Any]] = field(default_factory=dict)  # symbol -> {"state": alive|dead|absent}
     fields: dict[tuple[str, str], int] = field(default_factory=dict)  # ("SELF" | "HERO", "GUILD") -> value
+    hero_items: dict[str, int] = field(default_factory=dict)
 
     @property
     def chapter(self) -> int | None:
@@ -188,6 +190,8 @@ class Partial:
 
     def _call(self, fn: str, args: list[Value]) -> Value:
         match fn, args:
+            case "NPC_HASITEMS", [who, item] if who in HERO and isinstance(item, str):
+                return self.state.hero_items.get(item)
             case "NPC_KNOWSINFO", [who, info] if who in HERO and isinstance(info, str):
                 if info in self.own:
                     self._flow_asked += 1
@@ -240,6 +244,12 @@ class Atoms:
     vars: set[str] = field(default_factory=set)
     knows: set[str] = field(default_factory=set)
     npcs: set[str] = field(default_factory=set)
+    items: set[str] = field(default_factory=set)
+
+    def dialog(self, graph: StoryGraph, node: Node, seen: set[str]) -> None:
+        self.add(graph, node.condition, seen)
+        for effect in node.effects:
+            self.add(graph, effect.get("when"), seen)
 
     def add(self, graph: StoryGraph, e: Expr | None, seen: set[str] | None = None) -> None:
         seen = set() if seen is None else seen
@@ -249,6 +259,8 @@ class Atoms:
                     self.vars.add(name)
                 case ["call", "NPC_KNOWSINFO", _, ["sym", info]]:
                     self.knows.add(info)
+                case ["call", "NPC_HASITEMS", ["inst", who], ["sym", item]] if who in HERO:
+                    self.items.add(item)
                 case ["call", "NPC_ISDEAD", ["inst", name]]:
                     self.npcs.add(graph.npc(name))
                 case ["fn", fn, *_] if fn not in seen:
@@ -256,7 +268,7 @@ class Atoms:
                     self.add(graph, graph.functions.get(fn, {}).get("body"), seen)
 
 
-Line = tuple[str, str, bool]  # who ("You" | "Hero" | "Someone"), subtitle, said for sure
+Line = tuple[str, str]  # who ("You" | "Hero" | "Someone"), subtitle
 
 
 @dataclass
@@ -272,7 +284,7 @@ class Topic:
 
     def said(self) -> str:
         """What the npc says for sure: no lines that wait for the hero's items, guild, the time..."""
-        return " ".join(text for who, text, sure in self.lines if who == "You" and sure)
+        return " ".join(text for who, text in self.lines if who == "You")
 
 
 @dataclass
@@ -297,18 +309,41 @@ class Knowledge:
         self.graph = graph
         self.patches = patches
         self.views: dict[str, View] = {}
+        self._world = 0
+        link.listeners.append(self._on_message)
         self._topic_uses = Counter(t for q in graph.quests.values() for t in q.topics)
         self._ambient: dict[str, list[Node]] = {}  # "VLK_6" -> its ambient dialogs
+        ambient = Atoms()
+        seen: set[str] = set()
         for n in graph.nodes.values():
             if n.npc == AMBIENT_NPC and not n.is_choice and (m := _AMBIENT_ID.match(n.id)):
                 self._ambient.setdefault(f"{m.group(1)}_{m.group(2)}", []).append(n)
+                for node in [n, *self._choices(n)]:
+                    ambient.dialog(graph, node, seen)
+        self._ambient_items = ambient.items
 
     # --- TurnExtension ---------------------------------------------------------------------------
 
+    def _on_message(self, msg: GameMessage) -> None:
+        if isinstance(msg, (Loading, Session)):
+            self._world += 1
+            self.views.clear()
+
     async def prepare(self, npc: str) -> None:
         npc = npc.upper()
-        # its guild and voice (which ambient dialogs are its kind's), the hero's guild (lines wait for it)
+        world = self._world
+        self.views.pop(npc, None)
+        own = self.dialogs(npc)
+        atoms = Atoms(vars={"KAPITEL"}, knows={n.id for n in own})
+        seen: set[str] = set()
+        for n in own:
+            for node in [n, *self._choices(n)]:
+                atoms.dialog(self.graph, node, seen)
+
+        # Batch inventory with the fields that determine which ambient dialogs apply.
+        items = sorted(atoms.items | self._ambient_items)
         fields = [["field", ["inst", who], name] for who, name in FIELDS]
+        fields.extend(["call", "NPC_HASITEMS", ["inst", "OTHER"], ["sym", item]] for item in items)
         values = [v if isinstance(v, int) else None for v in await self.link.story_eval(npc, fields)]
         known = {
             (who if who == "SELF" else "HERO", name): v
@@ -316,15 +351,11 @@ class Knowledge:
             if v is not None
         }
         guild, voice = known.get(("SELF", "GUILD")), known.get(("SELF", "VOICE"))
-        own = self.dialogs(npc)
         pool = self.ambient(guild, voice, named=bool(own))
         quests = self.quests(npc)
-        atoms = Atoms(vars={"KAPITEL"}, knows={n.id for n in own})
-        seen: set[str] = set()  # each function's body once: the atoms are a union
-        for node in [*own, *pool, *(c for n in own for c in self._choices(n))]:
-            atoms.add(self.graph, node.condition, seen)
-            for e in node.effects:
-                atoms.add(self.graph, e.get("when"), seen)
+        for n in pool:
+            for node in [n, *self._choices(n)]:
+                atoms.dialog(self.graph, node, seen)
         atoms.vars |= {q.var for q in quests}
         raw = await self.link.story_state(
             vars=sorted(atoms.vars), knows=sorted(atoms.knows), npcs=sorted(atoms.npcs)
@@ -334,8 +365,10 @@ class Knowledge:
             knows={k: bool(v) for k, v in raw.get("knows", {}).items()},
             npcs=dict(raw.get("npcs", {})),
             fields=known,
+            hero_items={k: v for k, v in zip(items, values[len(FIELDS):], strict=False) if v is not None},
         )
-        self.views[npc] = self.view(npc, state, guild, own, pool, quests)
+        if world == self._world:
+            self.views[npc] = self.view(npc, state, guild, own, pool, quests)
 
     def situation(self, npc: str) -> str | None:
         view = self.views.get(npc.upper())
@@ -351,6 +384,29 @@ class Knowledge:
     ) -> ToolOutcome | None:
         return None
 
+    def question_context(self, npc: str, question: str) -> str | None:
+        """Recover a specific passage that the short summary may have cut off."""
+        view = self.views.get(npc.upper())
+        words = {w for w in _WORDS.findall(question.casefold()) if len(w) >= 5}
+        if view is None or len(words) < 2:
+            return None
+        best, passage = 1, ""
+        for topic in view.told:
+            for i, (who, text) in enumerate(topic.lines):
+                if who != "You":
+                    continue
+                score = len(words.intersection(_WORDS.findall(text.casefold())))
+                if score > best:
+                    best, passage = score, text
+                    if i + 1 < len(topic.lines) and topic.lines[i + 1][0] == "You":
+                        passage += " " + topic.lines[i + 1][1]
+        if not passage:
+            return None
+        return (
+            f"You already told the hero: «{_cut(passage, 360)}» "
+            "Answer from what you know so far. If more is unknown, say so. Never invent what the hero did."
+        )
+
     def recall(self, npc: str, query: str) -> str | None:
         """The topics that fit `query` in full: the npc's dialogs it told or could tell, its guild's talk."""
         view = self.views.get(npc.upper())
@@ -359,6 +415,8 @@ class Knowledge:
         words = roots(query)
         scored = []
         for i, topic in enumerate([*view.told, *view.open, *view.pool]):
+            if not topic.sure:
+                continue
             text = _topic_text(topic).lower()
             score = sum(1 for w in words if w in text)
             if score:
@@ -427,10 +485,13 @@ class Knowledge:
             return 1 if state.knows.get(id, False) else 0 if gate(id) is False else None
 
         partial = Partial(self.graph, state, {n.id for n in own}, flow)
+        # A heard flag records the dialogue, not which conditional lines played or what was carried then.
+        past = Partial(self.graph, StoryState())
 
         def topic(n: Node, told: bool, sure: bool) -> Topic:
-            choices = [(c, _lines(c, partial)) for c in self._choices(n, disabled)]
-            return Topic(n, told, sure, _lines(n, partial), choices)
+            check = past if told else partial
+            choices = [(c, _lines(c, check)) for c in self._choices(n, disabled, check)]
+            return Topic(n, told, sure, _lines(n, check), choices)
 
         told: list[Topic] = []
         open: list[Topic] = []
@@ -441,53 +502,63 @@ class Knowledge:
                 # not sure: it waits for the hero to bring something (the reward for the turnips), or it is
                 # what the npc starts by itself when it sees something (its clothes on the hero); what only
                 # waits for the talk to get there, the npc can tell
-                waits = n.important or self._waits_for_items(n.condition)
+                waits = n.important or self._unverified(n.condition, state)
                 open.append(topic(n, False, can is True or not waits))
         open.sort(key=lambda t: not t.sure)  # stable: menu order within each
-        topics = [topic(n, False, True) for n in pool if partial.truth(n.condition) is not False]
+        topics = [topic(n, False, True) for n in pool if partial.truth(n.condition) is True]
         # «what's new» of its kind: this chapter's lines first, then those the scripts pick at random
         news = [
-            (not sure, text)
+            text
             for t in topics
             if "_STANDARD" in t.node.id
-            for who, text, sure in t.lines
+            for who, text in t.lines
             if who == "You"
         ]
-        rumors = list(dict.fromkeys(text for _, text in sorted(news, key=lambda n: n[0])))
+        rumors = list(dict.fromkeys(news))
         return View(
             npc=npc.upper(),
             state=state,
             guild=guild,
             told=told,
             open=open,
-            quests=self._quest_lines(quests, state, told, partial),
+            quests=self._quest_lines(quests, state, told, past),
             rumors=rumors[:RUMORS_MAX],
             pool=topics,
         )
 
-    def _waits_for_items(self, e: Expr | None, seen: set[str] | None = None) -> bool:
-        """Whether a condition asks what the hero has on him, also in the script functions it calls."""
+    def _unverified(self, e: Expr | None, state: StoryState, seen: set[str] | None = None) -> bool:
+        """Missing story state and item requirements cannot be assumed from the flow of a conversation."""
         seen = set() if seen is None else seen
         for x in walk(e):
             match x:
                 case ["call", "NPC_HASITEMS", ["inst", who], *_] if who in HERO:
                     return True
+                case ["var", name] if name not in state.vars:
+                    return True
                 case ["fn", fn, *_] if fn not in seen:
                     seen.add(fn)
-                    if self._waits_for_items(self.graph.functions.get(fn, {}).get("body"), seen):
+                    if self._unverified(self.graph.functions.get(fn, {}).get("body"), state, seen):
                         return True
         return False
 
-    def _choices(self, node: Node, disabled: Collection[str] = ()) -> list[Node]:
+    def _choices(
+        self, node: Node, disabled: Collection[str] = (), partial: Partial | None = None
+    ) -> list[Node]:
         """The answers the dialog offers the hero, and theirs, in order."""
+        def available(parent: Node) -> list[str]:
+            return [
+                e["node"] for e in parent.effects if e["do"] == "choice"
+                and (partial is None or partial.truth(e.get("when")) is True)
+            ]
+
         out: list[Node] = []
-        todo = list(node.choices())
+        todo = available(node)
         while todo:
             id = todo.pop(0)
             if id not in disabled and id in self.graph.nodes and all(c.id != id for c in out):
                 choice = self.graph.nodes[id]
                 out.append(choice)
-                todo += choice.choices()
+                todo += available(choice)
         return out
 
     def _quest_lines(
@@ -506,7 +577,7 @@ class Knowledge:
                 if e["do"] == "journal_entry"
                 and e.get("topic") in q.topics
                 and e.get("text")
-                and partial.truth(e.get("when")) is not False
+                and partial.truth(e.get("when")) is True
             ]
             out.append((self._title(q), word, entries[-1] if entries else ""))
         return out[:QUESTS_MAX]
@@ -534,9 +605,8 @@ def brief(view: View) -> str:
     if view.told:
         out.append("Things you have already told the hero:")
         out += [_topic_line(t, GIST_TOLD) for t in view.told[:TOLD_MAX]]
-    if view.open:
+    if topics := [t for t in view.open if t.sure]:
         out.append("Topics you can discuss if the hero brings them up:")
-        topics = [t for t in view.open if t.sure or t.node.description]  # what it might start: unsaid
         out += [_topic_line(t, GIST_OPEN) for t in topics[:OPEN_MAX]]
     if view.quests:
         out.append("Quests you know about:")
@@ -559,15 +629,15 @@ def _topic_line(topic: Topic, limit: int) -> str:
 
 def _recall_text(topic: Topic) -> str:
     node = topic.node
-    kind = "the hero has already heard this from you" if topic.told else "you can tell the hero this"
+    kind = "the hero has already heard this from you" if topic.told else "possible dialogue, not past events"
     if node.npc == AMBIENT_NPC:
         kind = "people like you say this"
     head = f"[«{_asked(node)}» — {kind}]" if node.description else f"[you start the conversation — {kind}]"
-    lines = [f"{who}: «{text}»" for who, text, _ in topic.lines]
+    lines = [f"{who}: «{text}»" for who, text in topic.lines]
     for choice, said in topic.choices:
         words = [
             f"«{text}»" if who == "You" else f"{who}: «{text}»"
-            for who, text, _ in said
+            for who, text in said
             if not (who == "Hero" and text == choice.description)
         ]
         if words:
@@ -578,17 +648,16 @@ def _recall_text(topic: Topic) -> str:
 def _topic_text(topic: Topic) -> str:
     parts = []
     for n, lines in [(topic.node, topic.lines), *topic.choices]:
-        parts += [n.description, *(t for _, t, _ in lines)]
-        parts += [e.get("text", "") for e in n.effects if e["do"] == "journal_entry"]
+        parts += [n.description, *(t for _, t in lines)]
     return " ".join(p for p in parts if p)
 
 
 def _lines(node: Node, partial: Partial) -> list[Line]:
-    """Spoken lines whose guards the story does not rule out."""
+    """Unresolved branches cannot establish what happened."""
     out = []
     for e in node.effects:
-        if e["do"] == "line" and e.get("text") and (said := partial.truth(e.get("when"))) is not False:
-            out.append((_speaker(e.get("speaker")), e["text"], said is True))
+        if e["do"] == "line" and e.get("text") and partial.truth(e.get("when")) is True:
+            out.append((_speaker(e.get("speaker")), e["text"]))
     return out
 
 

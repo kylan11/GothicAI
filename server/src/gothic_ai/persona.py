@@ -21,6 +21,7 @@ from .brain.day import Habit
 from .characters import Card
 from .gamedata import speech_instruction
 from .gamedata.ou import game_lines, npc_dialog_key, npc_lines, voice_index
+from .knowledge import Partial, StoryState
 from .protocol import Mood
 from .worldpack import (
     NEUTRAL_DEFAULT_VOICE,
@@ -32,6 +33,7 @@ from .worldpack import (
 
 if TYPE_CHECKING:
     from .cast import Person
+    from .gamedata.storygraph import StoryGraph
     from .worldpack import WorldPack
 
 log = logging.getLogger(__name__)
@@ -194,8 +196,20 @@ class PersonaProvider:
         people: Callable[[str], Person | None] = lambda npc: None,
         *,
         world_pack: WorldPack | None = None,
+        graph: StoryGraph | None = None,
     ) -> None:
         self.world_pack = world_pack
+        self._sample_ids: set[str] | None = None
+        if graph is not None:
+            # Cached examples must be safe before any quest or player choice.
+            start = Partial(graph, StoryState(vars={"KAPITEL": 1}))
+            self._sample_ids = {
+                e["id"].upper()
+                for node in graph.nodes.values()
+                if not node.is_choice and start.truth(node.condition) is True
+                for e in node.effects
+                if e["do"] == "line" and e.get("id") and start.truth(e.get("when")) is True
+            }
         self.game_dir = game_dir if (world_pack is None or world_pack.read_original_lines) else None
         if cards is not None:
             self.cards = cards
@@ -448,7 +462,9 @@ class PersonaProvider:
             return (), None
 
         matched = sorted((k, text) for k, (text, _) in combined.items())
-        samples = tuple(pick_samples([text for _, text in matched]))
+        samples = tuple(pick_samples([
+            text for key, text in matched if self._sample_ids is None or key in self._sample_ids
+        ]))
         explicit_voices = [v for _, (_, v) in combined.items() if v]
         if explicit_voices:
             from collections import Counter

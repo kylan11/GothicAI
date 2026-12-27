@@ -853,11 +853,12 @@ def build_session_resources(
         if pack.places_data is not None
         else (default_place_book if pack.is_gothic_default else None)
     )
+    graph = pack.load_story_graph(default_graph)
     personas = PersonaProvider(
         game_dir if pack.read_original_lines else None,
         world_pack=pack,
+        graph=graph,
     )
-    graph = pack.load_story_graph(default_graph)
     return pack, graph, place_book, personas
 
 

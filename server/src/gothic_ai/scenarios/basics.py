@@ -1692,13 +1692,16 @@ async def m6_knows(
     later = sorted(known & XARDAS_CH3)
     check(
         "chapter_1",
-        view.state.chapter == 1 and "DIA_XARDAS_ARTEFAKT" in known and not later,
+        view.state.chapter == 1 and "DIA_XARDAS_ARTEFAKT" in known and not later
+        and "DIA_ADDON_XARDAS_ADDONSUCCESS" not in known,
         f"chapter {view.state.chapter}; heard {sorted(ids(view.told))}; open {len(view.open)}; later {later}",
     )
 
     # 2. a dialog of his played from the menu: the hero has heard it
     offered = await link.offered_dialogs(npc)
     pick = next((t.node.id for t in view.open if t.sure and t.node.id in offered), None)
+    if "DIA_XARDAS_TODO" in offered:
+        pick = "DIA_XARDAS_TODO"
     if pick is None:
         check("heard_in_menu", False, f"nothing open is offered: {' '.join(offered)}")
     else:
@@ -1713,13 +1716,20 @@ async def m6_knows(
         await asyncio.sleep(3)  # the dialog's lines
 
     # 3. the turn's situation and recall, without asking a model to respond
-    text = await dialogue.situation(npc, "Ксардас")
-    result = knowledge.recall(npc, "Глаз Инноса") or ""
+    english = session_language() == "en"
+    text = await dialogue.situation(npc, "Xardas" if english else "Ксардас")
+    eye = "Eye of Innos" if english else "Глаз Инноса"
+    result = knowledge.recall(npc, eye) or ""
     check(
         "in_the_turn",
-        "What you know (chapter 1" in text and "You know:" in result and "Глаз Инноса" in result,
+        "What you know (chapter 1" in text and "You know:" in result and eye in result,
         f"{len(text)} chars known, recall {len(result)} chars: {result[:120]!r}",
     )
+
+    if english:
+        followup = knowledge.question_context(npc, "Can you tell me more about this artifact of Beliar?")
+        details = knowledge.recall(npc, "artifact of Beliar") or ""
+        check("artifact", eye in (followup or "") and "Claw" not in details and "dump it" not in details)
 
     # 4. chapter 3: his chapter 3 talk opens, that of chapters 1-2 closes (what the hero heard stays)
     await link.story_effect(npc, [{"do": "set", "var": "KAPITEL", "value": 3}])
@@ -1740,10 +1750,11 @@ async def m6_knows(
     if not await _until(lambda: farmer in talk.people and talk.people[farmer].distance < 800, 20):
         check("farmer", False, f"{farmer} is not around the hero")
         return _logged(results)
-    text = await dialogue.situation(farmer, "Лобарт")
+    text = await dialogue.situation(farmer, "Lobart" if english else "Лобарт")
+    work = knowledge.graph.nodes["DIA_LOBART_WORKNOW"].description
     check(
         "farmer",
-        "Your role: local resident." in text and "«Я ищу работу.»" in text and "Local rumors" in text,
+        "Your role: local resident." in text and f"«{work}»" in text and "Local rumors" in text,
         f"{len(text)} chars known",
     )
     log.info("what %s knows:\n%s", farmer, text)

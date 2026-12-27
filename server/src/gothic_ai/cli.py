@@ -177,12 +177,6 @@ async def serve(args: argparse.Namespace) -> int:
     llm = _backend(args)
     game_dir = Path(args.game_dir) if args.game_dir else None
     world_pack = WorldPack.from_dir(Path(args.world_pack)) if getattr(args, "world_pack", None) else None
-    personas = PersonaProvider(
-        game_dir if game_dir and game_dir.is_dir() else None,
-        world_pack=world_pack,
-    )
-    if world_pack is None or world_pack.read_original_lines:
-        threading.Thread(target=personas.warm, name="original-lines", daemon=True).start()
     embed_at = None if args.no_embeddings else embed_url(args.embed_url, args.decider_url)
     embeddings = EmbedClient(embed_at) if embed_at else None
     memory = MemoryStore(args.memory_db, embeddings=embeddings)
@@ -231,6 +225,11 @@ async def serve(args: argparse.Namespace) -> int:
             else _story_graph(args, game_dir)
         )
         place_book = places.PlaceBook.load()
+    personas = PersonaProvider(
+        game_dir if game_dir and game_dir.is_dir() else None, world_pack=world_pack, graph=graph,
+    )
+    if world_pack is None or world_pack.read_original_lines:
+        threading.Thread(target=personas.warm, name="original-lines", daemon=True).start()
     log.info("places: %s", f"{len(place_book.places)} named" if place_book else "no book, waypoints only")
     log.info(
         "story graph: %s; director %s, npc knowledge %s",
