@@ -10,6 +10,7 @@ from gothic_ai.gamedata.item_labels import english_item_labels
 from gothic_ai.llm import Message, ToolCall, ToolResult
 from gothic_ai.llm.fake import FakeBackend, FakeStep
 from gothic_ai.memory import MemoryStore
+from gothic_ai.parley import Parley
 from gothic_ai.perception import Sight
 from gothic_ai.protocol import GroundItem
 from tests.fake_game import FakeGame, connected
@@ -153,6 +154,60 @@ async def test_dropped_goods_stay_put_through_appraisal_and_proposal(monkeypatch
         dialogue.event_turn = lambda *a, **kw: None
         await deals.decline(offer.id, offer.version)
         assert not dialogue.conversations[XARDAS].trade_goods
+    finally:
+        await link_cm.__aexit__(None, None, None)
+
+
+@pytest.mark.parametrize("stray_truce", [True, False])
+async def test_failed_local_job_does_not_confirm_a_reward_in_speech(monkeypatch, stray_truce):
+    monkeypatch.setenv("GAME_LANG", "en")
+    terms = {"npc_gives": [_item(GOLD, 10)], "hero_gives": []}
+    job = {**terms, "task": {"kill": [], "bring": [], "days": 0}}
+    if stray_truce:
+        job["truce"] = {"hours": 1}
+    llm = FakeBackend(delay=0, script=[
+        FakeStep("Can you investigate the blockade?", [ToolCall("appraise_deal", terms, "quote")]),
+        FakeStep("", [ToolCall("propose_deal", job, "bad")]),
+        FakeStep("Ten gold for your trouble."),
+    ])
+    llm.name = "local"
+    fake = FakeGame()
+    link_cm, dialogue, chronicle, deals = await _setup(fake, llm, MemoryStore(":memory:"))
+    try:
+        fake.npc_items[XARDAS][GOLD] = 50
+        deals.parley = Parley(dialogue.link, dialogue, chronicle)
+        dialogue.guild_of = lambda _: 0
+        await dialogue.say_as_player(XARDAS, "What can I do for you?")
+        await _until(lambda: len(fake.said) >= 2)
+        assert len(llm.calls) == 2
+        assert "haven't struck a deal" in fake.said[-1]
+        assert not _shown(fake) and not deals.open and not chronicle.facts("contract")
+        assert "No job or payment agreed" in dialogue.conversations[XARDAS].history[-1].content
+        tool = next(t for t in llm.sent_tools[0] if t.name == "propose_deal")
+        assert "truce" not in tool.parameters["properties"]
+        dialogue.guild_of = lambda _: 9
+        assert "truce" in deals.tools(XARDAS)[0].parameters["properties"]
+    finally:
+        await link_cm.__aexit__(None, None, None)
+
+
+async def test_local_job_can_be_corrected_before_the_final_step(monkeypatch):
+    monkeypatch.setenv("GAME_LANG", "en")
+    terms = {"npc_gives": [], "hero_gives": [], "reward": {"npc_gives": [_item(POTION)]}}
+    invalid = {**terms, "task": {"kill": [], "bring": []}}
+    valid = {**terms, "task": {"kill": [], "bring": [_item(GOLD, 5)]}}
+    llm = FakeBackend(delay=0, script=[
+        FakeStep("", [ToolCall("propose_deal", invalid, "bad")]),
+        FakeStep("Bring me five gold.", [ToolCall("propose_deal", valid, "good")]),
+    ])
+    llm.name = "local"
+    fake = FakeGame()
+    link_cm, dialogue, _, deals = await _setup(fake, llm, MemoryStore(":memory:"))
+    try:
+        await dialogue.say_as_player(XARDAS, "Is there any work?")
+        await _until(lambda: len(_shown(fake)) == 1)
+        assert deals.open[XARDAS].task.bring
+        assert fake.said == ["Bring me five gold."]
     finally:
         await link_cm.__aexit__(None, None, None)
 

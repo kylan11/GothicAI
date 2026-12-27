@@ -381,6 +381,7 @@ class Contract:
     missing: str = ""  # why the last payment did not go, as told to the npc
     unsure: bool = False  # the game did not answer the payment: it may still run it, so it is not sent again
     deal: str = ""  # the accepted deal, whose NPC intention is recorded in the chronicle
+    topic: str = ""
 
     def kills_done(self) -> bool:
         return all(k.done >= k.count for k in self.kill)
@@ -572,12 +573,14 @@ class Contracts:
             task.due,
             reward,
             deal=deal,
+            topic=notice("job_topic", npc=name, number=cid[1:]),
         )
         self.contracts[cid] = c
         self.chronicle.record(
             {
                 "fact": "contract",
                 "id": cid,
+                "topic": c.topic,
                 "deal": deal,
                 "npc": c.npc,
                 "name": name,
@@ -589,6 +592,13 @@ class Contracts:
             }
         )
         self.journal.add("contract", npc=c.npc, name=name, contract=cid, what=c.what(), reward=reward.text())
+        lang = session_language()
+        lines = task.parts(lang, self.stash.labels)
+        if task.due is not None:
+            lines.append(term("deadline", lang, task.when(lang)))
+        if reward:
+            lines.append(term("reward", lang, ", ".join(reward.parts(lang, self.stash.labels))))
+        self._spawn(self._diary(c, ". ".join(lines) + ".", "LOG_RUNNING"))
         return c
 
     # --- what the hero does ---------------------------------------------------------------------------
@@ -622,6 +632,7 @@ class Contracts:
                 else:
                     message = notice("task_done", npc=c.name)
                 self._spawn(self._notice(message))
+                self._spawn(self._diary(c, message, "LOG_RUNNING"))
 
     def on_died(self, msg: NpcDied) -> None:
         """One to be killed died by another hand: the task can't be done."""
@@ -632,6 +643,7 @@ class Contracts:
                 k.guild is None and k.target == msg.npc.upper() and k.done < k.count for k in c.kill
             ):
                 c.state = "void"
+                self._spawn(self._diary(c, notice("job_void", target=msg.name or msg.npc), "LOG_OBSOLETE"))
                 self.chronicle.record(
                     {"fact": "contract_void", "contract": c.id, "npc": c.npc, "victim": msg.npc}
                 )
@@ -670,6 +682,7 @@ class Contracts:
                         c, (f"the hero still needs to bring {', '.join(g.text() for g in c.bring)}")
                     )
             c.state, c.missing = "unpaid", ""
+            self._spawn(self._diary(c, notice("job_unpaid", npc=c.name), "LOG_SUCCESS"))
             breach(
                 self.chronicle,
                 c.npc,
@@ -737,6 +750,7 @@ class Contracts:
             }
         )
         self.journal.add("contract_paid", npc=c.npc, name=c.name, contract=c.id, reward=c.reward.text())
+        self._spawn(self._diary(c, notice("job_finished", npc=c.name), "LOG_SUCCESS"))
         log.info("contract %s with %s paid: %s", c.id, c.npc, c.reward.text())
         brought = f" The hero brought {', '.join(g.text() for g in c.bring)}." if c.bring else ""
         self.dialogue.note(
@@ -777,6 +791,7 @@ class Contracts:
                 }
             )
             self.journal.add("contract_broken", npc=c.npc, name=c.name, contract=c.id)
+            self._spawn(self._diary(c, notice("job_expired"), "LOG_FAILED"))
             self.dialogue.remember(
                 c.npc, c.name, f"Герой не исполнил твоё поручение в срок: {c.what()}. Он не сдержал слово"
             )
@@ -818,6 +833,7 @@ class Contracts:
                         f.get("due"),
                         Reward.of(f.get("reward", {})),
                         deal=f.get("deal", ""),
+                        topic=f.get("topic", ""),
                     )
                 case "contract_kill" if (c := self.contracts.get(f.get("contract", ""))) and f.get(
                     "line", -1
@@ -840,6 +856,15 @@ class Contracts:
                 value.unsure, value.missing = True, missing
         numbers = [int(i[1:]) for i in self.contracts if i[1:].isdigit()]
         self._ids = itertools.count(max(numbers, default=0) + 1)
+
+    async def _diary(self, c: Contract, text: str, status: str) -> None:
+        if not c.topic or self.contracts.get(c.id) is not c:
+            return
+        effect = {"do": "journal", "topic": c.topic, "text": text, "status": status}
+        try:
+            await self.link.story_effect(c.npc, [effect])
+        except (GameError, TimeoutError) as err:
+            log.info("contract %s diary: %s", c.id, str(err) or type(err).__name__)
 
     async def _notice(self, text: str) -> None:
         try:

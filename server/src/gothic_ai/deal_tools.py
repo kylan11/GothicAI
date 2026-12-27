@@ -308,11 +308,18 @@ def local_proposal(tool: Tool, *, trade_only: bool = False) -> Tool:
             "Pay at most the appraised resale total. The hero confirms in the window.",
             {**tool.parameters, "properties": properties, "required": required},
         )
+    properties = dict(tool.parameters["properties"])
+    properties["task"] = {
+        **properties["task"],
+        "description": "Include only for a job with at least one kill or delivery objective.",
+    }
     return Tool(
         tool.name,
         "Open the trade window now. For ordinary trade send only npc_gives and hero_gives. "
-        "Omit every unused optional term. " + tool.description,
-        {**tool.parameters, "required": required},
+        "Omit every unused optional term. Paid work requires task.kill or task.bring. Put payment "
+        "in reward.npc_gives. Don't promise payment for information or investigations. A verbal yes "
+        "doesn't start a job. The hero must accept in the window. " + tool.description,
+        {**tool.parameters, "properties": properties, "required": required},
     )
 
 

@@ -7,6 +7,10 @@ commission, no experience. Hence, three mechanisms. Code — [contracts.py](../s
 
 ## How it works now
 
+When you accept an AI job with **Y**, Gothic adds a mission to your quest log. A conversation or price quote alone creates no mission. Jobs can ask you to kill specific targets, deliver items, or do both.
+
+The entry lists the objectives and any deadline or promised reward. Finishing the hunt updates the entry. Return to the NPC with any requested items to settle the job. The journal records a refusal to pay separately from a missed deadline or a target killed by someone else.
+
 `contracts.Stash` reads NPC stock of `gamedata/stash.json` items, shows its models in a setting
 and spends through `propose_deal`. Xardas and Greg have the cache
 (`PIR_1300_ADDON_GREG_NW`): captain 80 gold, rum ×3, white pearl and boarding knife.

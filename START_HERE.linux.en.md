@@ -38,6 +38,7 @@ Gothic AI itself needs no administrator privileges and installs nothing system-w
 - Press **Esc** or right-click to skip the current line. The NPC continues with the next line. To interrupt the answer and ask something else, use **T**. Outside the dialogue menu, put your weapon away before skipping an AI reply.
 - To have an NPC lead, ask “Can you take me to the cave?” Check the destination in the offer window and press **Y** to accept, even for a free trip. To lead the way yourself, ask “Can you follow me?” Once the NPC agrees, exit the dialogue menu so you can both move.
 - To sell an item, keep it in your inventory and name it when you speak. Check both sides of the offer window. **Y** accepts the exchange and **N** declines it. A spoken price alone transfers nothing.
+- Accept a job with **Y** in the offer window. You can then check the objective, deadline and promised reward in the quest log. Return to the NPC to collect payment. A spoken agreement alone doesn't start a job.
 - Outside dialogue, **T** still works while moving, fighting or addressing a group.
 - The game automatically reads the prepared data linked to the selected Gothic II directory.
 - After setup, you can play without a browser.

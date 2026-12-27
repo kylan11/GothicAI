@@ -339,9 +339,21 @@ class DialogueTurnsMixin:
         added: list[Item] = list(request)
         retries = STEP_RETRIES
         first_said = to_game_text(state.filler)
+        job_rejected = False
         for step in range(MAX_STEPS):
             choice: ToolChoice | None = "required" if state.act and step == 0 else tool_choice(step)
             if choice == "none" and speak and self.llm.name == "local":
+                # The last step cannot correct a failed offer. Don't let it confirm one in words.
+                if (
+                    job_rejected and conv.trigger and conv.trigger.role == "user" and state.to is None
+                    and not any(t.name == WITHDRAW_DEAL for t in state.tools)
+                ):
+                    reply = notice("job_refused")
+                    state.text = f"{state.text.rstrip()} {reply}".strip()
+                    state.refused.append("No job or payment agreed. A verbal yes does not start a contract.")
+                    trace.event("job_refused")
+                    await self._line(conv, state, reply)
+                    return "completed"
                 words = "Finish in one short spoken sentence. No more actions, tags or code."
                 if conv.trade_goods:
                     words += " Offers await acceptance. A rejected trade exchanged nothing."
@@ -422,6 +434,10 @@ class DialogueTurnsMixin:
                 if before != after:
                     trace.event("tools_changed", step=step, before=before, after=after)
             for call, outcome in zip(calls, outcomes, strict=True):
+                if call.name == PROPOSE_DEAL:
+                    job_rejected = outcome.status == "rejected" and (
+                        "task" in call.arguments or "reward" in call.arguments
+                    )
                 if outcome.status != "read":
                     state.action_attempted = True
                 st.calls.append(
@@ -611,6 +627,13 @@ class DialogueTurnsMixin:
             fields = offered.parameters["properties"]
             if call.arguments.keys() - fields.keys():
                 return ToolOutcome("Rejected: only include terms listed in the offer tool.", "rejected")
+            if "task" in call.arguments:
+                task = call.arguments["task"]
+                if not isinstance(task, dict) or not (task.get("kill") or task.get("bring")):
+                    return ToolOutcome(
+                        "Rejected: a job needs a kill or delivery. Omit task for an immediate exchange. "
+                        "No job or payment agreed.", "rejected"
+                    )
         match call.name:
             case npc_tools.END_CONVERSATION:
                 state.end_requested = True

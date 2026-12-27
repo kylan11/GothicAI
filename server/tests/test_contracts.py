@@ -66,7 +66,41 @@ async def _propose_accept(fake: FakeGame, link, deals: Deals, args: dict[str, An
 
 
 def _effects(fake: FakeGame) -> list[dict[str, Any]]:
-    return [m for m in fake.story if m["type"] == "story_effect"][-1]["effects"]
+    return [m["effects"] for m in fake.story if m["type"] == "story_effect"
+            and m["effects"][0]["do"] != "journal"][-1]
+
+
+def _diary(fake: FakeGame) -> list[dict[str, Any]]:
+    return [e for m in fake.story for e in m.get("effects", []) if e["do"] == "journal"]
+
+
+async def test_contract_enters_the_native_journal_only_on_acceptance(monkeypatch):
+    monkeypatch.setenv("GAME_LANG", "en")
+    fake = FakeGame(branch="A")
+    cm, link, dialogue, chronicle, deals = await _setup(fake, FakeBackend(delay=0), MemoryStore(":memory:"))
+    try:
+        fake.item_names[FUR] = "Wolf skin"
+        args = _terms(task={"kill": [], "bring": [{"item": FUR, "count": 3}], "days": 1},
+                      reward={"npc_gives": [], "xp": 50, "teach": []})
+        outcome = await deals.propose(XARDAS, "Xardas", args, link.snapshots[XARDAS])
+        assert outcome.status == "accepted"
+        await _until(lambda: any(m["type"] == "deal_show" for m in fake.deals))
+        assert not _diary(fake)
+        deal = deals.open[XARDAS]
+        await fake.send(type="deal_accept", deal=deal.id, version=deal.version)
+        await _until(lambda: len(_diary(fake)) == 1)
+        start = _diary(fake)[0]
+        assert start["status"] == "LOG_RUNNING" and "Xardas" in start["topic"]
+        assert "Wolf skin ×3" in start["text"] and "Deadline" in start["text"] and "+50" in start["text"]
+        again = Contracts(link, dialogue, chronicle, deals.stash)
+        fake.hero_items[FUR] = 3
+        await again.prepare(XARDAS)
+        await _until(lambda: len(_diary(fake)) == 2)
+        finish = _diary(fake)[1]
+        assert finish["topic"] == start["topic"] and finish["status"] == "LOG_SUCCESS"
+        assert fake.hero_xp == 50 and fake.hero_items[FUR] == 0
+    finally:
+        await cm.__aexit__(None, None, None)
 
 
 async def test_stash_teaching_and_experience_now():
@@ -202,6 +236,9 @@ async def test_kill_task_paid_when_he_comes_back():
         await dialogue.say_as_player(XARDAS, "Волки мертвы.")
         await _until(lambda: chronicle.facts("contract_paid") != [])
         assert fake.hero_items[FEAR] == 1 and fake.hero_xp == 500
+        await _until(lambda: len(_diary(fake)) == 3)
+        assert [e["status"] for e in _diary(fake)] == ["LOG_RUNNING", "LOG_RUNNING", "LOG_SUCCESS"]
+        assert len({e["topic"] for e in _diary(fake)}) == 1
         assert [e["do"] for e in _effects(fake)] == ["create", "give", "xp"]
         notes = [e.content for e in dialogue.conversations[XARDAS].memory.entries]
         assert any("The hero completed your quest C1" in n for n in notes)
@@ -228,6 +265,7 @@ async def test_a_person_by_name_and_the_task_void_when_another_kills_him():
         assert chronicle.facts("contract")[0]["due"] is None
         await fake.send(type="npc_died", npc=LOBART, name="Лобарт", killer="BAU_951_HILDA")
         await _until(lambda: chronicle.facts("contract_void") != [])
+        await _until(lambda: any(e["status"] == "LOG_OBSOLETE" for e in _diary(fake)))
         assert "impossible to complete" in (deals.contracts.situation(XARDAS) or "")
 
         # one already dead is no task
@@ -369,6 +407,7 @@ async def test_a_task_past_its_day_is_a_broken_word_and_survives_a_reload():
         assert deals.contracts.overdue(2) == []  # due by the end of day 2 (0-based)
         assert [c.id for c in deals.contracts.overdue(3)] == ["C1"]
         assert chronicle.facts("broken")[0]["contract"] == "C1"
+        await _until(lambda: any(e["status"] == "LOG_FAILED" for e in _diary(fake)))
         assert "the hero broke his word" in (deals.contracts.situation(XARDAS) or "")
     finally:
         await link_cm.__aexit__(None, None, None)

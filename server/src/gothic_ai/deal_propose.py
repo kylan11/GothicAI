@@ -128,12 +128,13 @@ class DealProposeMixin:
             tool = PROPOSE_TOOL if self.cover and self.crimes is not None else NO_COVER_TOOL
         else:
             tool = NO_GATES_TOOL if self.cover and self.crimes is not None else NO_COVER_NO_GATES_TOOL
-        if self.parley is None:
+        local = self.dialogue.llm.name == "local"
+        if self.parley is None or (local and self.dialogue.guild_of(npc) not in self._killer_guilds):
             tool = _NO_TRUCE_TOOLS[tool.description]
         if self.bounty is None:
             tool = _NO_SECRET_TOOLS[tool.description]
         tool = _tool_for_currency(tool, active_currency_item())
-        if self.dialogue.llm.name == "local":
+        if local:
             tool = local_proposal(tool, trade_only=self._item_trade(npc))
         return [tool, APPRAISE_TOOL, WITHDRAW_TOOL] if npc.upper() in self.open else [tool, APPRAISE_TOOL]
 
