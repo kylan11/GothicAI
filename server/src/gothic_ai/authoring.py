@@ -30,7 +30,7 @@ from . import questbook
 from .characters import Card
 from .chronicle import Chronicle
 from .game import GameError, GameLink
-from .gamedata import speech_instruction
+from .gamedata import session_language, story_instruction, story_language_errors
 from .gamedata.storygraph import StoryGraph
 from .journal import Journal
 from .llm import LLMBackend, LLMError, Message, Tool, ToolCall, open_ahead
@@ -150,6 +150,24 @@ class Brief:
     follows: str = ""  # the vanilla quest's title, in words rather than its script variable
 
     def text(self, *, errand: bool = True) -> str:
+        if session_language() == "en":
+            out = [f"Quest giver: {self.name} ({self.npc}). Chapter {self.chapter}."]
+            if self.card:
+                out.append(f"Character: {self.card}")
+            if self.home:
+                out.append(f"Lives and works {self.home}.")
+            if self.follows:
+                out.append(f"Respond to the events of {self.follows}.")
+            if self.premise:
+                out.append(f"Premise: {self.premise}")
+            out.append("Pick one lost item:" if errand else "Available items:")
+            out += [f"- {i}: {n}" for i, n in self.items.items()]
+            out.append("Possible locations for the item:" if errand else "Nearby locations:")
+            out += [f"- {s.id}: {s.where}, {s.distance_m} m" for s in self.spots]
+            out.append(f"Reward limits: {self.xp} XP and {self.gold} gold.")
+            if self.given:
+                out.append("Do not repeat previous assignments: " + ", ".join(self.given))
+            return "\n".join(out)
         out = [f"Кто просит: {self.name} ({self.npc})."]
         if self.card:
             out.append(f"Его характер (написан ему самому): {self.card}")
@@ -184,7 +202,12 @@ class Brief:
             return description
         return " ".join(
             part
-            for part in (description, f"Твоё поручение связано с делом «{self.follows}».", self.premise)
+            for part in (
+                description,
+                f"Your task is connected to {self.follows}." if session_language() == "en"
+                else f"Твоё поручение связано с делом «{self.follows}».",
+                self.premise,
+            )
             if part
         )
 
@@ -255,7 +278,7 @@ class AuthorModel:
         calls: list[ToolCall] = []
         try:
             async for ev in self.llm.stream(
-                instructions=INSTRUCTIONS + "\n" + speech_instruction(),
+                instructions=INSTRUCTIONS + "\n" + story_instruction(),
                 messages=messages, tools=[PROPOSE_TOOL], cache_key=CACHE_KEY
             ):
                 if isinstance(ev, ToolCall) and ev.name == PROPOSE:
@@ -396,7 +419,7 @@ class Author:
         return Brief(
             npc=npc,
             name=str(person.get("name") or npc),
-            card=card.ru if card else "",
+            card=(card.en if session_language() == "en" else card.ru) if card else "",
             home=home,
             chapter=int(vars.get("KAPITEL") or 1),
             items=items,
@@ -430,12 +453,12 @@ class Author:
             points = sorted(p for p in place.points if p not in own)
             if place.id == home.id or not points:
                 continue  # under its own feet: not lost
-            spots.append(Spot(place.id, place.where_ru, round(d / 100), points[len(points) // 2]))
-        return home.where_ru, spots[:MAX_PLACES]
+            spots.append(Spot(place.id, place.where, round(d / 100), points[len(points) // 2]))
+        return home.where, spots[:MAX_PLACES]
 
     async def _try(self, p: Proposal, brief: Brief) -> tuple[questbook.Quest | None, list[str]]:
         """The quest of the proposal: checked against the brief, then made by the book."""
-        errors = []
+        errors = story_language_errors(json.dumps(asdict(p), ensure_ascii=False))
         item = p.item.strip().upper()
         spot = next((s for s in brief.spots if s.id == p.place.strip().upper()), None)
         if item not in brief.items:
@@ -457,6 +480,7 @@ class Author:
             return None, errors
 
         thing = brief.items[item]
+        english = session_language() == "en"
         bring = Goal(
             BRING,
             npc=brief.npc,
@@ -465,7 +489,8 @@ class Author:
             talk=Talk(
                 p.done_description,
                 p.done_lines,
-                remember=f"Герой нашёл и принёс твою пропавшую вещь — {thing}.",
+                remember=(f"The hero returned your lost item, {thing}." if english
+                          else f"Герой нашёл и принёс твою пропавшую вещь — {thing}."),
             ),
         )
         q = questbook.Quest(
@@ -476,9 +501,11 @@ class Author:
             stages=[Stage(p.journal_given, [bring])],
             done_journal=p.journal_done,
             knows=brief.knowledge(
-                f"У тебя пропала вещь: {thing}. Она лежит {spot.where}; ты знаешь это примерно."
+                f"You lost {thing}. You think it is somewhere {spot.where}." if english
+                else f"У тебя пропала вещь: {thing}. Она лежит {spot.where}; ты знаешь это примерно."
             ),
-            asked=f"найти твою пропавшую вещь — {thing}: она лежит {spot.where}.",
+            asked=(f"find your lost item, {thing}, {spot.where}." if english
+                   else f"найти твою пропавшую вещь — {thing}: она лежит {spot.where}."),
             gold=p.gold,
             xp=p.xp,
             names={brief.npc: brief.name},

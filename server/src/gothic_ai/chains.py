@@ -17,7 +17,7 @@ from .authoring import ATTEMPTS, Author, Spot
 from .authoring import Brief as AuthorBrief
 from .casting import KINDS, Casting
 from .game import GameError
-from .gamedata import speech_instruction
+from .gamedata import story_instruction, story_language_errors
 from .llm import LLMBackend, LLMError, Message, Tool, ToolCall, open_ahead
 from .people_knowledge import PeopleKnowledge, rumor_subject
 from .places import Place
@@ -146,7 +146,7 @@ def _schema() -> dict[str, Any]:
 
 
 PROPOSE_TOOL = Tool(
-    PROPOSE, "Предложить поручение или связанную цепочку и нужных ей новых персонажей.", _schema()
+    PROPOSE, "Propose an errand or linked quests with any new characters they need.", _schema()
 )
 
 
@@ -185,7 +185,7 @@ class Brief:
                     "Возврат сам по себе не означает прощения; прощают только отдельной сделкой."
                 )
         out += [
-            f"- {p.id} — {p.where_ru}; вид {p.kind}; "
+            f"- {p.id} — {p.where}; вид {p.kind}; "
             f"бандиты: {'да' if self.bandit_ok(p.id) else 'нет'}; "
             f"дойти: {'да' if p.waypoints else 'нет'}; точек {len(p.points)}"
             for p in self.places.values()
@@ -235,7 +235,7 @@ class ChainModel:
         )
         try:
             async for event in self.llm.stream(
-                instructions=INSTRUCTIONS.format(assignment=assignment) + "\n" + speech_instruction(),
+                instructions=INSTRUCTIONS.format(assignment=assignment) + "\n" + story_instruction(),
                 messages=messages,
                 tools=[PROPOSE_TOOL],
                 cache_key=CACHE_KEY,
@@ -303,7 +303,7 @@ class ChainAuthor:
                 if len(place.points) < 3:
                     continue
                 nearby[place.id] = place
-                base.spots.append(Spot(place.id, place.where_ru, round(distance / 100), place.points[0]))
+                base.spots.append(Spot(place.id, place.where, round(distance / 100), place.points[0]))
         for person in residents:
             if any(
                 (p := places.of(e.get("waypoint"))) is not None and p.id in nearby
@@ -488,7 +488,7 @@ class ChainAuthor:
             p = Proposal.of(raw)
         except ValidationError as err:
             return None, [f"структура предложения: {e['loc']}: {e['msg']}" for e in err.errors()]
-        errors = self._roles(p, brief)
+        errors = story_language_errors(p.model_dump_json()) + self._roles(p, brief)
         if errors:
             return None, errors
         roles = {

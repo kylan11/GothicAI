@@ -1146,6 +1146,25 @@ async def test_canon_refusal_returns_reasons_to_one_second_attempt(graph, bad, r
         w.chains.chain.assert_awaited_once()
 
 
+async def test_english_showrunner_retries_mixed_language_premise(graph, monkeypatch):
+    monkeypatch.setenv("GAME_LANG", "en")
+    bad = proposal(premise="Кавалорн lost his axe.", reason="Lost tool")
+    async with world(graph, bad, proposal(premise="A lost axe.", reason="Lost tool")) as w:
+        result = await w.showrunner.decide(occasion())
+        assert result["fact"] == "line" and result["premise"] == "A lost axe."
+        assert len(w.llm.calls) == 2 and "English" in w.llm.calls[0][0]
+        assert w.llm.tool_choices == ["required", "required"]
+        w.chains.chain.assert_awaited_once()
+
+
+async def test_stray_tool_markup_cannot_enter_the_story(graph):
+    async with world(graph, proposal(premise="A lost axe. <parameter=giver>"), proposal()) as w:
+        result = await w.showrunner.decide(occasion())
+        assert result["fact"] == "line" and result["premise"] == PREMISE
+        assert len(w.llm.calls) == 2 and "tool markup" in w.llm.calls[1][1][-1].content
+        w.chains.chain.assert_awaited_once()
+
+
 async def test_occupied_giver_is_rejected_even_with_another_free_candidate(graph):
     async with world(graph, proposal(), proposal(giver=LOBART)) as w:
         w.chronicle.record(line())

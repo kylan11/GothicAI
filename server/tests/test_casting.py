@@ -163,6 +163,37 @@ def _bandit_world(fake: FakeGame) -> None:
     }
 
 
+async def test_english_cast_retries_before_spawning_and_names_unwritten_bandits(monkeypatch):
+    monkeypatch.setenv("GAME_LANG", "en")
+    fake = FakeGame(branch="A")
+    _bandit_world(fake)
+    profile = dict(
+        ru="You are a peddler with a cart full of old clothes. You seldom smile.",
+        past="You left the city last winter.",
+        knows=["The road to town is dangerous."],
+        ties=[{"npc": HILDA, "how": "Hilda buys your milk."}],
+        reason="A merchant bringing goods to town.",
+    )
+    llm = FakeBackend(script=[
+        FakeStep("", [_character(name="Старый Том", **profile)]),
+        FakeStep("", [_character(name="Old Tom", **profile)]),
+    ], delay=0)
+    store = MemoryStore(":memory:")
+    async with connected(fake) as link:
+        patches = StoryPatches(link, store)
+        chronicle = Chronicle(link, store)
+        cast = Cast(link, patches, chronicle)
+        casting = Casting(link, cast, llm, PlaceBook(BOOK), chronicle)
+        await _until(lambda: patches.branch and chronicle.branch)
+        spec = await casting.character("FARM1_ENTRANCE")
+        assert spec and spec.name == "Old Tom" and fake.cast_asked == ["DIR_NPC_1"]
+        assert cast.person(spec.npc).past == profile["past"]
+        assert "English" in llm.calls[0][0] and "Latin letters" in llm.calls[1][1][-1].content
+        camp, errors = await casting.bandits("FARM1_ENTRANCE", 2)
+        assert not errors and [s.name for s in camp] == ["Bandit", "Bandit"]
+    store.close()
+
+
 async def test_a_named_bandit_keeps_the_authors_role_and_carried_goods():
     fake = FakeGame(branch="A")
     _bandit_world(fake)

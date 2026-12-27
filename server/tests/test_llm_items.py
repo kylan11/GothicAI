@@ -241,6 +241,40 @@ async def test_fake_backend_records_the_temperature_of_each_request():
     assert llm.temperatures == [0.6, None]
 
 
+async def test_required_local_proposal_preserves_empty_arguments_without_emitting_speech():
+    from gothic_ai.llm import make_backend
+    from gothic_ai.showrunner import PROPOSE_TOOL
+
+    backend = make_backend("local", base_url="http://127.0.0.1:9/v1")
+    sent = []
+
+    async def create(**kwargs):
+        sent.append(kwargs)
+
+        async def chunks():
+            for content in ('{"kind":"stranger","giver":"', '","place":"ROAD","requires":[]}'):
+                delta = SimpleNamespace(content=content, tool_calls=None)
+                yield SimpleNamespace(choices=[SimpleNamespace(delta=delta)])
+
+        return chunks()
+
+    backend._client.chat.completions.create = create  # type: ignore[attr-defined]
+    try:
+        call, done = [e async for e in backend.stream(
+            instructions="Create a story.", messages=[], tools=[PROPOSE_TOOL], tool_choice="required"
+        )]
+        assert isinstance(call, ToolCall) and call.name == PROPOSE_TOOL.name
+        assert call.arguments == {"kind": "stranger", "giver": "", "place": "ROAD", "requires": []}
+        assert isinstance(done, Done) and not done.text and done.items == (call,)
+        assert sent[0]["response_format"]["json_schema"]["schema"] == PROPOSE_TOOL.parameters
+        assert "tools" not in sent[0]
+        events = [e async for e in backend.stream(instructions="", messages=[], tools=[PROPOSE_TOOL])]
+        assert isinstance(events[0], TextDelta)
+        assert "tools" in sent[1] and "response_format" not in sent[1]
+    finally:
+        await backend.aclose()
+
+
 async def test_the_quick_backend_caps_its_answers_and_warms_the_servers_cache():
     backend = make_quick("http://127.0.0.1:9/v1")
     sent: list[dict] = []

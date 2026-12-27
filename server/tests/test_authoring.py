@@ -106,6 +106,27 @@ def _ops(fake: FakeGame) -> list[dict[str, Any]]:
     return [op for m in fake.graph for op in m["ops"]]
 
 
+async def test_english_quest_retries_a_russian_journal_before_publishing(graph, monkeypatch):
+    monkeypatch.setenv("GAME_LANG", "en")
+    fake = FakeGame(branch="A")
+    english = _quest(
+        title="The Lost Saw", give_description="Need help?",
+        give_lines=[{"speaker": "hero", "text": "Need help?"}, {"speaker": "npc", "text": "Find my saw."}],
+        done_description="Your saw.", done_lines=[{"speaker": "npc", "text": "Thanks."}],
+        journal_given="I agreed to look for the saw.", journal_done="I returned the saw.", reason="Lost tool",
+    )
+    mixed = _quest(**{**english.arguments, "journal_done": "Я вернул пилу."})
+    llm = FakeBackend(script=[FakeStep("", [mixed]), FakeStep("", [english])], delay=0)
+    link_cm, author, _ = await _author(fake, llm, graph, MemoryStore(":memory:"))
+    try:
+        q = await author.quest(HILDA)
+        assert q and q.id == "DIR_Q1" and q.done_journal == "I returned the saw."
+        assert "Latin letters" in llm.calls[1][1][-1].content
+        assert "Я вернул" not in str(fake.graph)
+    finally:
+        await link_cm.__aexit__(None, None, None)
+
+
 async def test_the_author_makes_a_quest_after_a_rejected_proposal(graph):
     fake = FakeGame(branch="A")
     greedy = _quest(gold=500, place="CITY")

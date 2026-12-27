@@ -4,6 +4,8 @@ Status: Your quests, characters, chains and occasions work; author is enabled by
 
 ## How it works now
 
+The director can invent people and quests during play. A new game can produce a different encounter at the same place. In English games it asks for English names, profiles, dialogue and journal entries. If it receives Cyrillic text, it asks for a correction before placing the character or publishing the quest.
+
 - [Reasons](../server/src/gothic_ai/occasions.py) — chapter, arrival, lull, hero acts, including crimes, NPC (`npc_crime`) cases and vanilla quest events; event, which the quest closed, bears the outcome (`outcome`: how the customer closed, what he removed, his words, payment — [story-graph.md](story-graph.md#sixth-iteration-the-quest-is-solved-by-any-means---the-project-2026-10-21)). There's one reason for this.  NPC -broken hero promises (`npc_broken`), `exposed` and `betrayed` are only the context of related people working on other issues. [Director-writer](../server/src/gothic_ai/showrunner.py) chooses an errand, chain, new person, or pause.
 - [Author of commissions](../server/src/gothic_ai/authoring.py)  [chain-writer](../server/src/gothic_ai/chains.py) offers a story and a story; [questbook](../server/src/gothic_ai/questbook.py) builds stages, dialogues, awards and [triggers](../server/src/gothic_ai/triggers.py) that the bridge performs.
 - [Character maker](../server/src/gothic_ai/casting.py) make up new people; [cast.py](../server/src/gothic_ai/cast.py) checks the appearance, things, routine, character, voice and acquaintances.
@@ -22,6 +24,8 @@ The junction of the book and the law checks [quest_law](../server/src/gothic_ai/
 Limitations: Automatic cycle needs a graph and a place book; scripted it doesn't run. At the same time, no more than two lines are open, four lines and eight new people are open per head; between the lines – game day and 15 minutes by the hour. Chains are linear, the goals and appearance of characters are limited by code sets. Reparation is not required on suspicion alone; the customer of the crime line must know about the case, blame the NPC case or notice the missing of his belongings.  `npc_broken` claims a hero who cannot be a customer; the summary remains context without a special line of recovery. Structural hostility from free `PersonTie.how` is not used.
 
 ## Plan and log
+
+2026-12-27. English sessions now validate the language of new characters and quests, including nameless bandit groups. The profile field named `ru` in the character record holds the full English profile in these sessions.
 
 **2026-10-19 — revue 6b `npc_broken` only in context.** Broken promise is ruled out of the question and no longer calls showrunner. His summary is saved for related people of another cause, including the reasons of one group and participants in the case NPC;  `--no-npc-cheat` game flag saved. Details - in [layer](npc-wave3.md#plan-and-log).
 

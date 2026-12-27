@@ -22,6 +22,7 @@ from typing import Any
 from .cast import FEMALE_FACES, HEADS, Cast, Person, PersonTie
 from .chronicle import Chronicle
 from .game import GameLink
+from .gamedata import session_language, story_instruction, story_language_errors
 from .journal import Journal
 from .llm import LLMBackend, LLMError, Message, Tool, ToolCall, open_ahead
 from .places import PlaceBook
@@ -114,10 +115,24 @@ INSTRUCTIONS = """\
 Если задана роль автора, сохрани её kind, место и суть about; придумай человеку личность вокруг неё. \
 Не выдумывай людей, мест, вещей и состояний, которых нет в сводке. Ответ — один вызов propose_character."""
 
+EN_INSTRUCTIONS = """Create one original resident for the Gothic II location in the brief.
+Give them a trade, a temperament and a reason to be here. Keep the assigned kind, place and role.
+Do not replace an existing character or invent relatives or new facts about the main plot.
+Call propose_character once. Use plain, rough language fitting Khorinis.
+- name: one or two words in English, distinct from the people listed. Translate epithets too.
+- Choose kind, head, face, armor, day_point, night_point, day_state and night_state from the lists.
+- items: up to three listed items with 1 to 5 of each. Gold: 0 to 100.
+- ru is the full profile. Despite the field name, write 2 to 4 sentences in English beginning
+  with "You are", describing the character and their manner of speaking. en is a short English summary.
+- Rate greed, honesty, courage, talk, pushy and openness to strangers from 1 to 5.
+- voice: describe age, timbre and delivery in English, including the word "man" or "woman".
+- past: up to three sentences in second person. knows: up to four local facts.
+- ties: up to three listed residents, each with a short account of how they met, including their name.
+- reason: one sentence explaining their part in this story."""
+
 PROPOSE_TOOL = Tool(
     PROPOSE,
-    "Предложить нового жителя: кто он, как выглядит, где и как живёт, что при нём и кто он как человек. Код "
-    "проверит его и введёт в мир или вернёт причины отказа.",
+    "Propose a new resident, their appearance, routine, belongings and personality.",
     {
         "type": "object",
         "properties": {
@@ -155,7 +170,7 @@ PROPOSE_TOOL = Tool(
                     "additionalProperties": False,
                 },
             },
-            "reason": {"type": "string", "description": "зачем он здесь в истории, одной фразой"},
+            "reason": {"type": "string"},
         },
         "required": [
             "kind",
@@ -206,6 +221,25 @@ class Brief:
     premise: str = ""
 
     def text(self) -> str:
+        if session_language() == "en":
+            kinds = _policy_kinds()
+            return "\n".join(filter(None, [
+                f"Chapter {self.chapter}, {self.where} ({self.place}).",
+                f"Premise: {self.premise}" if self.premise else "",
+                f"Required role: {self.kind} {self.about}" if self.kind or self.about else "",
+                f"Already supplied: {', '.join(self.carries)}" if self.carries else "",
+                "Day and night points: " + ", ".join(self.points),
+                "States: " + ", ".join(STATES),
+                "Kinds, gender and allowed armor:",
+                *(f"- {k} ({kinds[k][3]}): {', '.join(kinds[k][4])}" for k in self.templates if k in kinds),
+                "Male heads: " + ", ".join(sorted(HEADS["MALE"])),
+                "Female heads: " + ", ".join(sorted(HEADS["FEMALE"])),
+                "Male faces: " + ", ".join(MALE_FACE_LIST),
+                "Female faces: " + ", ".join(sorted(FEMALE_FACES)),
+                "Items: " + ", ".join(f"{i} ({n})" for i, n in self.things.items()),
+                "Residents: " + ", ".join(f"{i} ({n})" for i, n in self.people.items()),
+                "Names already taken: " + ", ".join(self.cast) if self.cast else "",
+            ]))
         out = [f"Место: {self.where} ({self.place}).", f"Глава {self.chapter}."]
         if self.premise:
             out.append(f"Замысел режиссёра: {self.premise}")
@@ -281,15 +315,21 @@ class CastingModel:
     async def propose(
         self, brief: Brief, previous: Proposal | None = None, errors: list[str] | None = None
     ) -> Proposal | None:
+        english = session_language() == "en"
         messages = [Message("user", brief.text())]
         if previous is not None and errors:
             sent = json.dumps(asdict(previous), ensure_ascii=False)
             reasons = "\n".join(f"- {e}" for e in errors)
-            messages.append(Message("user", f"Твоё предложение: {sent}\nОтклонено:\n{reasons}\nИсправь его."))
+            correction = (
+                f"Correct this proposal: {sent}\nRejected because:\n{reasons}" if english
+                else f"Твоё предложение: {sent}\nОтклонено:\n{reasons}\nИсправь его."
+            )
+            messages.append(Message("user", correction))
         calls: list[ToolCall] = []
         try:
             async for ev in self.llm.stream(
-                instructions=INSTRUCTIONS, messages=messages, tools=[PROPOSE_TOOL], cache_key=CACHE_KEY
+                instructions=EN_INSTRUCTIONS + "\n" + story_instruction() if english else INSTRUCTIONS,
+                messages=messages, tools=[PROPOSE_TOOL], cache_key=CACHE_KEY
             ):
                 if isinstance(ev, ToolCall) and ev.name == PROPOSE:
                     calls.append(ev)
@@ -302,7 +342,7 @@ class CastingModel:
 def build(p: Proposal, brief: Brief, npc: str) -> tuple[NpcSpec, Person] | list[str]:
     """The character from a proposal: its description for the game and who it is; or what is wrong with it
     against the brief (Cast checks the rest)."""
-    errors: list[str] = []
+    errors = story_language_errors(json.dumps(asdict(p), ensure_ascii=False))
     kinds = _policy_kinds()
     kind = kinds.get(p.kind.strip().lower())
     if kind is None or p.kind.strip().lower() not in brief.templates:
@@ -485,7 +525,7 @@ class Casting:
                 npc=self.cast.next_id(),
                 like=brief.templates["bandit"],
                 at=point,
-                name="Бандит",
+                name="Bandit" if session_language() == "en" else "Бандит",
                 guild=str(active_story_policy().get("default_bandit_guild_symbol", DEFAULT_BANDIT_GUILD)),
                 look=NpcLook(
                     gender="MALE",
@@ -541,7 +581,7 @@ class Casting:
         step = max(1, len(points) // MAX_POINTS)
         return Brief(
             place=place.id,
-            where=place.where_ru,
+            where=place.where,
             points=points[::step][:MAX_POINTS],
             chapter=int((state.get("vars") or {}).get("KAPITEL") or 1),
             templates=templates,

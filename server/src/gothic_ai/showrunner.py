@@ -26,6 +26,7 @@ from .chronicle import Fact
 from .crime_law import CrimeLaw
 from .crimes import Crimes
 from .game import GameError
+from .gamedata import session_language, story_instruction, story_language_errors
 from .gamedata.storygraph import QUEST_STATES
 from .llm import LLMBackend, LLMError, Message, Tool, ToolCall, open_ahead
 from .occasions import DEEDS, NEAREST, OccasionFailed, Occasions, with_quest_outcomes
@@ -90,6 +91,27 @@ INSTRUCTIONS = """\
 Людей и места выбирай только из сводки. При нехватке бюджета на людей выбери quest или chain без новых
 людей или none. Отказ кода исправь, не повторяй его."""
 
+EN_INSTRUCTIONS = """You direct optional side stories in Gothic II. Decide whether this occasion calls
+for one. Use the propose_line tool exactly once with no prose outside the call. Choose kind=none
+whenever there is nothing worth adding. Keep it local, rough and human. Do not repeat earlier stories.
+- kind=quest for a small errand or chain for 2–3 linked quests. Pick a living non-plot giver from the
+  candidates. Set new_people only if you need extra people and have room for them, counting each bandit.
+- kind=stranger for one new resident with an errand. Pick a listed place, leave giver empty and set
+  new_people=false. The game creates the giver. Describe the stranger and their problem in the premise.
+- premise: two or three sentences on what happened and why now. reason: why this choice fits.
+  Leave unused strings empty, lists empty and flags false. Use only listed people, places and IDs.
+- For a vanilla quest event, respond through a neighbour who noticed it. Set follows to the quest
+  variable and requires to its current state. Exclude anyone who starts or finishes that scripted
+  quest. Respect the journal and the giver's decision (done, amended or dropped) and agreed pay.
+  Never advance the main plot, reveal later outcomes or claim its items or rewards.
+- Opening conditions in requires may test a quest state (running, success, failed), knowledge of a
+  dialogue node (knows), or chapter (1–6). Otherwise return [].
+- For a crime use its crime ID. Keep the facts separate from each person's knowledge. A theft victim
+  can notice a missing item without knowing the thief. A witness can negotiate silence in conversation.
+  The hero may lie, return their own loot or accuse an innocent. Returning goods does not grant forgiveness.
+  For an NPC crime choose the victim or someone who knows or blames, never the perpetrator. A blame
+  goal succeeds when the giver believes the accusation. The hero cannot give a quest over a broken promise."""
+
 CHALLENGE_INSTRUCTIONS = (
     "Поле challenge — null или одно скрытое условие {kind}: no_blood — не убивать людей линии, "
     "только если среди них есть враждебный герою, виновник преступления или тот, кого надо обвинить "
@@ -120,7 +142,7 @@ class Proposal(BaseModel):
 
 PROPOSE_TOOL = Tool(
     PROPOSE,
-    "Решить, нужна ли новая линия, выбрать её вид, заказчика и замысел.",
+    "Choose an optional side story, its giver and premise, or choose none.",
     {
         "type": "object",
         "properties": {
@@ -129,7 +151,7 @@ PROPOSE_TOOL = Tool(
             "place": {"type": "string"},
             "new_people": {
                 "type": "boolean",
-                "description": "Для quest и chain нужны новые люди, включая бандитов; для stranger false.",
+                "description": "Extra people for quest or chain, including bandits. False for stranger.",
             },
             "premise": {"type": "string"},
             "reason": {"type": "string"},
@@ -241,6 +263,21 @@ class Brief:
     def text(self) -> str:
         leading, *others = occasion_members(self.occasion)
         at = minutes({"day": self.day, "hour": self.hour, "minute": self.minute})
+        if session_language() == "en":
+            return json.dumps({
+                "occasion": leading,
+                "also": [{**f, "minutes_ago": max(0, at - minutes(f))} for f in others],
+                "chapter": self.chapter, "day": self.day, "hour": self.hour, "minute": self.minute,
+                "places": self.places, "residents": self.residents, "candidates": self.candidates,
+                "scripted": self.scripted, "open_quests": self.quests, "recent_deeds": self.deeds,
+                "hero_crimes": self.crimes, "npc_crimes": self.npc_crimes, "broken_promises": self.npc_broken,
+                "vanilla": self.vanilla, "history": self.history,
+                "budget": {
+                    "open_slots": self.budget.open_left, "stories_left": self.budget.lines_left,
+                    "people_left": self.budget.people_left, "game_minutes_to_wait": self.budget.game_wait,
+                    "seconds_to_wait": self.budget.real_wait,
+                },
+            }, ensure_ascii=False)
         also = [
             {
                 **f,
@@ -310,10 +347,15 @@ class _Build:
 class ShowrunnerModel:
     def __init__(self, llm: LLMBackend, *, feat_challenges: bool = True) -> None:
         self.llm = llm
-        self.instructions = INSTRUCTIONS
+        english = session_language() == "en"
+        self.instructions = EN_INSTRUCTIONS + "\n" + story_instruction() if english else INSTRUCTIONS
         self.tool = PROPOSE_TOOL
         if feat_challenges:
-            self.instructions += "\n" + CHALLENGE_INSTRUCTIONS
+            self.instructions += "\n" + (
+                "Keep challenge null unless one hidden condition fits the story. no_blood needs a potential "
+                "enemy, suspect or target. no_reward means refusing pay, secret_kept means keeping a lie, "
+                "and mercy means sparing a person. Keep it secret." if english else CHALLENGE_INSTRUCTIONS
+            )
         else:
             self.tool = Tool(
                 PROPOSE_TOOL.name,
@@ -346,7 +388,8 @@ class ShowrunnerModel:
         calls = []
         try:
             async for ev in self.llm.stream(
-                instructions=self.instructions, messages=messages, tools=[self.tool], cache_key=CACHE_KEY
+                instructions=self.instructions, messages=messages, tools=[self.tool], cache_key=CACHE_KEY,
+                tool_choice="required",
             ):
                 if isinstance(ev, ToolCall) and ev.name == PROPOSE:
                     calls.append(ev)
@@ -500,7 +543,7 @@ class Showrunner:
         def description(npc: str) -> str:
             name = live.get(npc, {}).get("name") or world.get(npc, {}).get("name") or npc
             card = self.author.cards.get(npc) or own_cards.get(npc)
-            return str(name) + (f"; {card.ru}" if card else "")
+            return str(name) + (f"; {card.en if session_language() == 'en' else card.ru}" if card else "")
 
         candidates = {
             n: description(n)
@@ -597,7 +640,8 @@ class Showrunner:
             state["day"],
             state["hour"],
             state["minute"],
-            {p.id: f"{p.ru}; {p.kind} ({p.kind_ru})" for p in nearby.values()},
+            {p.id: (f"{p.en}; {p.kind} ({p.kind_en})" if session_language() == "en"
+                    else f"{p.ru}; {p.kind} ({p.kind_ru})") for p in nearby.values()},
             [f"{n} — {description(n)}" for n in sorted(residents)],
             candidates,
             list(dict.fromkeys(scripted)),
@@ -867,7 +911,7 @@ class Showrunner:
         }
 
     def canon(self, p: Proposal, brief: Brief) -> list[str]:
-        errors = []
+        errors = story_language_errors(p.model_dump_json())
         if p.challenge is not None:
             if not self.feat_challenges:
                 errors.append("hidden challenges are disabled")

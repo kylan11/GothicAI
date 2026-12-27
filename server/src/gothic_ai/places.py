@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from .game import GameLink
+from .gamedata import session_language
 from .llm import LLMBackend, Message, TextDelta
 
 SCENARIOS = {
@@ -566,6 +567,10 @@ class Place:
     entrances: tuple[Entrance, ...] = ()
     neighbours: tuple[str, ...] = ()  # the places the waynet joins it with (ids)
     anchor: str | None = None  # the waypoint nearest its middle, its own or else the nearest of the world's
+
+    @property
+    def where(self) -> str:
+        return self.where_en if session_language() == "en" else self.where_ru
 
     @property
     def kind_ru(self) -> str:

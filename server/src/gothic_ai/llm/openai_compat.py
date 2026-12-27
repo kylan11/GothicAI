@@ -112,7 +112,18 @@ class OpenAICompatBackend:
         kwargs: dict[str, Any] = {}
         if allowed is not None:  # no allowed_tools here: the others are left out
             tools = [t for t in tools or [] if t.name in allowed]
-        if tools:
+        # Qwen's tool template can merge empty strings with the next XML parameter.
+        structured = (
+            tools[0] if self.name == "local" and tool_choice == "required"
+            and tools and len(tools) == 1 and grammar is None else None
+        )
+        if structured:
+            chat[0]["content"] += f"\nReturn only the JSON arguments for {structured.name}."
+            kwargs["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": structured.name, "strict": True, "schema": structured.parameters},
+            }
+        elif tools:
             kwargs["tools"] = [
                 {
                     "type": "function",
@@ -157,7 +168,8 @@ class OpenAICompatBackend:
                             (time.monotonic() - started) * 1000, 1,
                         )
                     text += delta.content
-                    yield TextDelta(delta.content)
+                    if not structured:
+                        yield TextDelta(delta.content)
                 for tc in delta.tool_calls or []:
                     acc = calls.setdefault(tc.index, {"id": "", "name": "", "arguments": ""})
                     acc["id"] = tc.id or acc["id"]
@@ -176,6 +188,9 @@ class OpenAICompatBackend:
                 if started is not None and slot is not None:
                     client_timings["client_total_ms"] = round((time.monotonic() - started) * 1000, 1)
                     self.timings.setdefault(slot, {}).update(client_timings)
+        if structured:
+            calls = {0: {"id": "proposal", "name": structured.name, "arguments": text}}
+            text = ""
         items: list[Item] = [Message("assistant", text)] if text else []
         for acc in calls.values():
             try:

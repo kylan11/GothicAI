@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict
 from .characters import SCALES, Card
 from .chronicle import Chronicle
 from .game import GameError, GameLink
+from .gamedata import session_language
 from .protocol import NpcSpec
 from .story import StoryPatches
 from .worldpack import active_currency_item, active_story_policy, default_story_policy
@@ -141,7 +142,10 @@ def person_problems(person: Person, spec: NpcSpec, alive: Collection[str]) -> li
     for scale in SCALES:
         if not 1 <= getattr(person, scale) <= 5:
             out.append(f"{scale}: от 1 до 5")
-    if not person.ru.startswith("Ты") or not 20 <= len(person.ru) <= PERSON_TEXT:
+    if session_language() == "en":
+        if not re.match(r"You\b", person.ru) or not 20 <= len(person.ru) <= PERSON_TEXT:
+            out.append(f"ru: write 20 to {PERSON_TEXT} characters in English, starting with 'You are'.")
+    elif not person.ru.startswith("Ты") or not 20 <= len(person.ru) <= PERSON_TEXT:
         out.append(f"карточка: от 20 до {PERSON_TEXT} знаков, начинается с «Ты — …»")
     if not 10 <= len(person.en) <= 200:
         out.append("en: одна строка по-английски, от 10 до 200 знаков")

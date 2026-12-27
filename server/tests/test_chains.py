@@ -339,6 +339,15 @@ async def test_the_chain_people_budget_counts_each_bandit_before_casting(graph, 
         assert chains.book.all() == {}
 
 
+async def test_english_chains_check_language_before_creating_people(graph, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("GAME_LANG", "en")
+    async with _setup(graph) as (fake, chains, casting, _):
+        brief = await chains.brief(HILDA)
+        made, errors = await chains._try(_proposal(), brief)
+        assert made is None and "Latin letters" in errors[0]
+        assert casting.calls == [] and fake.cast == {} and chains.book.all() == {}
+
+
 async def test_a_bad_structure_never_reaches_casting_or_the_book(graph):  # noqa: F811
     async with _setup(graph) as (fake, chains, casting, _):
         brief = await chains.brief(HILDA)

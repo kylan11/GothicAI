@@ -18,12 +18,12 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .chronicle import Chronicle, Fact
 from .game import GameError, GameLink
-from .gamedata import speech_instruction
+from .gamedata import story_instruction, story_language_errors
 from .gamedata.storygraph import Expr, Node, StoryGraph, render, walk
 from .journal import Journal
 from .llm import LLMBackend, LLMError, Message, Tool, ToolCall, open_ahead
@@ -273,7 +273,7 @@ class RepairModel:
         calls: list[ToolCall] = []
         try:
             async for ev in self.llm.stream(
-                instructions=INSTRUCTIONS + "\n" + speech_instruction(),
+                instructions=INSTRUCTIONS + "\n" + story_instruction(),
                 messages=messages, tools=[PROPOSE_TOOL], cache_key=CACHE_KEY
             ):
                 if isinstance(ev, ToolCall) and ev.name == PROPOSE:
@@ -954,6 +954,8 @@ class Director:
         token: tuple[int, str | None, str | None] | None = None,
     ) -> tuple[Repair | None, list[str]]:
         """Build the change from the proposal, check it, make it."""
+        if issues := story_language_errors(json.dumps(asdict(p), ensure_ascii=False)):
+            return None, issues
         token = self._token() if token is None else token
         if not self._current(token):
             return None, ["ветка или мир изменились"]
