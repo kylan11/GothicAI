@@ -168,8 +168,7 @@ void VPoolCache::notifyUpdate(const VDescriptorArray& arr, std::span<const Range
   // GPU use of the array and its cached copies before this update.
   std::lock_guard<std::mutex> guard(sync);
 
-  // The source set has already been updated, so copying to cached sets must not allocate.
-  VkCopyDescriptorSet cpy[MaxBindings] = {};
+  VkWriteDescriptorSet writes[MaxBindings] = {};
   uint32_t cnt = 0;
   for(auto* entries : {&descriptors, &splitDescriptors}) {
     for(const auto& d : *entries) {
@@ -178,16 +177,9 @@ void VPoolCache::notifyUpdate(const VDescriptorArray& arr, std::span<const Range
         if(d.bindings.data[i]!=&arr)
           continue;
         for(const auto& range : ranges) {
-          VkCopyDescriptorSet& cx = cpy[cnt++];
-          cx.sType           = VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET;
-          cx.srcSet          = arr.set();
-          cx.srcArrayElement = range.first;
-          cx.dstSet          = d.set;
-          cx.dstBinding      = uint32_t(i);
-          cx.dstArrayElement = range.first;
-          cx.descriptorCount = range.count;
+          writes[cnt++] = arr.write(d.set,uint32_t(i),range.first,range.count);
           if(cnt==MaxBindings) {
-            vkUpdateDescriptorSets(dev.device.impl, 0, nullptr, cnt, cpy);
+            vkUpdateDescriptorSets(dev.device.impl, cnt, writes, 0, nullptr);
             cnt = 0;
             }
           }
@@ -196,7 +188,7 @@ void VPoolCache::notifyUpdate(const VDescriptorArray& arr, std::span<const Range
     }
 
   if(cnt>0)
-    vkUpdateDescriptorSets(dev.device.impl, 0, nullptr, cnt, cpy);
+    vkUpdateDescriptorSets(dev.device.impl, cnt, writes, 0, nullptr);
   }
 
 VkDescriptorPool VPoolCache::allocPool() {
@@ -590,9 +582,6 @@ VkDescriptorSet VPoolCache::cacheSet(std::vector<DSet>& entries, std::vector<DSe
   }
 
 void VPoolCache::initDescriptorSet(VkDescriptorSet dset, const Bindings &binding, const LayoutDesc& l) {
-  VkCopyDescriptorSet    cpy[MaxBindings] = {};
-  uint32_t               cntCpy = 0;
-
   VPushDescriptor::WriteInfo winfo[MaxBindings] = {};
   VkWriteDescriptorSet       wr   [MaxBindings] = {};
   uint32_t                   cntWr = 0;
@@ -601,21 +590,10 @@ void VPoolCache::initDescriptorSet(VkDescriptorSet dset, const Bindings &binding
     if((l.active & (1u << i))==0)
       continue;
 
-    VkCopyDescriptorSet& cx = cpy[cntCpy];
     if((binding.array & (1u << i))!=0) {
-      // assert((l.runtime & (1u << i))!=0);
-      auto arr = reinterpret_cast<const VDescriptorArray*>(binding.data[i]);
-      cx.sType           = VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET;
-      cx.pNext           = nullptr;
-      cx.srcSet          = arr->set();
-      cx.srcBinding      = 0;
-      cx.srcArrayElement = 0;
-      cx.dstSet          = dset;
-      cx.dstBinding      = uint32_t(i);
-      cx.dstArrayElement = 0;
-      cx.descriptorCount = uint32_t(arr->size());
-      if(cx.descriptorCount>0)
-        ++cntCpy;
+      auto arr = static_cast<const VDescriptorArray*>(binding.data[i]);
+      if(arr->size()>0)
+        wr[cntWr++] = arr->write(dset,uint32_t(i),0,uint32_t(arr->size()));
       continue;
       }
 
@@ -628,7 +606,7 @@ void VPoolCache::initDescriptorSet(VkDescriptorSet dset, const Bindings &binding
       ++cntWr;
     }
 
-  vkUpdateDescriptorSets(dev.device.impl, cntWr, wr, cntCpy, cpy);
+  vkUpdateDescriptorSets(dev.device.impl, cntWr, wr, 0, nullptr);
   }
 
 #endif

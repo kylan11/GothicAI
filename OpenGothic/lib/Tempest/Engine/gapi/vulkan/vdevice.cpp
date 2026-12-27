@@ -1198,21 +1198,6 @@ uint32_t VDevice::roundUpDescriptorCount(ShaderReflection::Class cls, size_t cnt
   return cntRound;
   }
 
-VkDescriptorSetLayout VDevice::bindlessArrayLayout(ShaderReflection::Class cls, size_t cnt) {
-  // WA for Intel linux-drivers. They have bugs with VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT
-  // Details: https://github.com/Try/OpenGothic/issues/741
-
-  ShaderReflection::LayoutDesc lx;
-  lx.bindings[0] = cls;
-  lx.stage[0]    = ShaderReflection::None;
-  lx.count[0]    = uint32_t(cnt);
-  lx.runtime     = 0x1;
-  lx.array       = 0x1;
-  lx.active      = 0x1;
-
-  return setLayouts.findLayout(lx);
-  }
-
 std::shared_ptr<VFence> VDevice::findAvailableFence() {
   for(int pass=0; pass<2; ++pass) {
     for(uint32_t id=0; id<MaxFences; ++id) {

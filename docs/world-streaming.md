@@ -4,6 +4,8 @@ Status: step 1 (streaming one `NEWWORLD` over pieces 64 m) started 2026-10-30. [
 
 ## How it works now
 
+- **Vulkan descriptor arrays.** [VDescriptorArray](../OpenGothic/lib/Tempest/Engine/gapi/vulkan/vdescriptorarray.cpp) keeps image and buffer descriptions in host memory. [VPoolCache](../OpenGothic/lib/Tempest/Engine/gapi/vulkan/vpoolcache.cpp) writes those descriptions directly into new sets and updates changed ranges in cached sets. This avoids reading GPU-visible descriptor tables back during streaming. It applies to conventional Vulkan sets, with no user switch. The descriptor heap path is separate.
+
 - **Actors.** [Simulation and animation](../OpenGothic/common/world/actorcomponents.h) share the actor's entity ID. Changing tiers retains the same action, route and accumulated time. A camera can request a logical fighter's pose without restoring its body. A detached swing can finish along the last clear segment while the target remains in place. Live collision takes priority. Before the first physics window replaces the startup scene, the game records the floor under fixed interaction anchors and clear sight lines from initial actor positions to posts across room boundaries. The RPG v65 actor table binds action targets after the roster loads. Start a new game. For full simulation use `OPENGOTHIC_PHYSICS_STREAMING=0 OPENGOTHIC_NPC_SIM_TIER=full`. See [stage 9 checks and limits](../reports/engine/2026-12-20-world-components/stage-9.md).
 
 - **Pickups and dynamic groups.** Picking up a stack retires the world entity. A drop uses a fresh entity at its release pose and keeps the inventory UID for a whole stack. [Physics](../OpenGothic/common/physics/dynamicworld_stream.cpp) retains sleeping cargo relative to the mover part. Streamed ground uses the same friction as resident terrain. When a fixed fence breaks, buried posts and rails are released together above the ground. Loading debris preserves the saved pose. When a dormant NPC resumes full physics, its saved pose is restored before the first frame so attached arrows keep their positions. [Dynamic groups](../OpenGothic/common/physics/dynamicworld_fragments.cpp) restore motion, damage, bonds and pending strikes together. Use `OPENGOTHIC_PHYSICS_STREAMING=0` to keep physics resident. Both modes require [v65](development.md). See [stage 8 checks and limits](../reports/engine/2026-12-20-world-components/stage-8.md).
@@ -120,6 +122,8 @@ Answers to research questions, 2026-10-30. The user accepted the proposed option
 Irdorat remains a separate world, there they sail on a ship. Degradability in the future – hybrid: the original mesh until the place was hit, local SDF for funnels, pre-cut buildings. Streaming solutions should not close this path: a piece of 64 m remains a unit that can be rebuilt.
 
 ## Plan and log
+
+2026-12-27. Profiled world entry and jumps between Xardas's tower and the Khorinis market on RADV. Replaced source-set copies with host writes. Check offscreen `rec … novideo` wall times separately from image captures. These timings exclude display presentation.
 
 2026-12-26 — The ranged handoff checks the departing archer and requires exactly one impact before Society takes control. The scripted exchange reserves both participants against concurrent far strikes.
 

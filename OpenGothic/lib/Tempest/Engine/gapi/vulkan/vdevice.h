@@ -435,7 +435,6 @@ class VDevice : public AbstractGraphicsApi::Device {
     VBuffer&                dummySsbo();
 
     uint32_t                roundUpDescriptorCount(ShaderReflection::Class cls, size_t cnt);
-    VkDescriptorSetLayout   bindlessArrayLayout(ShaderReflection::Class cls, size_t cnt);
 
     std::shared_ptr<VFence> findAvailableFence();
     void                    waitAny(uint64_t timeout);

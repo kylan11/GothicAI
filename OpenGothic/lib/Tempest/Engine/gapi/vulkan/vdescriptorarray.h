@@ -22,22 +22,20 @@ class VDescriptorArray : public AbstractGraphicsApi::DescArray {
     bool supportsBatchUpdates() const override { return true; }
     std::optional<size_t> update(AbstractGraphicsApi::Texture* const* tex, size_t count, bool initialize) override;
     std::optional<size_t> update(AbstractGraphicsApi::Buffer* const* buf, size_t count, bool initialize) override;
-    auto   set() const -> VkDescriptorSet { return dset; }
+    VkWriteDescriptorSet write(VkDescriptorSet set, uint32_t binding, uint32_t first, uint32_t count) const;
 
     NonUniqResId     nonUniqId = NonUniqResId::I_None;
 
   private:
-    void alloc(VkDescriptorSetLayout lay, VDevice& dev, ShaderReflection::Class cls, size_t cnt);
-    void populate(VDevice &dev, AbstractGraphicsApi::Texture **tex, size_t cnt, uint32_t mipLevel, const Sampler *smp);
-    void populate(VDevice &dev, AbstractGraphicsApi::Buffer  **buf, size_t cnt);
-    template<class Resource, class Describe>
+    template<class Resource, class Info, class Describe>
     std::optional<size_t> updateSlots(std::vector<DSharedPtr<Resource*>>& retained, Resource* const* src,
-                                      bool initialize, VkDescriptorType type, Describe describe);
+                                      bool initialize, std::vector<Info>& infos, Describe describe);
 
     VDevice&         dev;
     size_t           cnt  = 0;
-    VkDescriptorPool pool = VK_NULL_HANDLE;
-    VkDescriptorSet  dset = VK_NULL_HANDLE;
+    // Keep source descriptors on the host. Copying from a GPU set can read back over PCIe.
+    std::vector<VkDescriptorImageInfo>  images;
+    std::vector<VkDescriptorBufferInfo> storage;
     VkSampler        sampler = VK_NULL_HANDLE;
     uint32_t         mipLevel = uint32_t(-1);
     bool             textureArray = false;

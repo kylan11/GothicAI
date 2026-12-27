@@ -7,50 +7,10 @@
 #include "vaccelerationstructure.h"
 
 #include <stdexcept>
-#include <type_traits>
+#include <algorithm>
 
 using namespace Tempest;
 using namespace Tempest::Detail;
-
-VDescriptorArray::VDescriptorArray(VDevice &dev, AbstractGraphicsApi::Texture **tex, size_t cnt, uint32_t mipLevel, const Sampler &smp)
-  : dev(dev), cnt(cnt), sampler(dev.samplers.get(smp)), mipLevel(mipLevel), textureArray(true) {
-  // Roundup a little, to avoid spamming of layouts
-  const uint32_t cntRound = dev.roundUpDescriptorCount(ShaderReflection::Texture, cnt);
-
-  const auto lay = dev.bindlessArrayLayout(ShaderReflection::Texture, cntRound);
-  alloc(lay, dev, ShaderReflection::Texture, cntRound);
-  populate(dev, tex, cnt, mipLevel, &smp);
-  }
-
-VDescriptorArray::VDescriptorArray(VDevice &dev, AbstractGraphicsApi::Texture **tex, size_t cnt, uint32_t mipLevel)
-  : dev(dev), cnt(cnt), mipLevel(mipLevel), textureArray(true) {
-  // Roundup a little, to avoid spamming of layouts
-  const uint32_t cntRound = dev.roundUpDescriptorCount(ShaderReflection::Image, cnt);
-
-  const auto lay = dev.bindlessArrayLayout(ShaderReflection::Image, cntRound);
-  alloc(lay, dev, ShaderReflection::Image, cntRound);
-  populate(dev, tex, cnt, mipLevel, nullptr);
-  }
-
-VDescriptorArray::VDescriptorArray(VDevice &dev, AbstractGraphicsApi::Buffer **buf, size_t cnt)
-  : dev(dev), cnt(cnt) {
-  // Roundup a little, to avoid spamming of layouts
-  const uint32_t cntRound = dev.roundUpDescriptorCount(ShaderReflection::SsboRW, cnt);
-
-  const auto lay = dev.bindlessArrayLayout(ShaderReflection::SsboRW, cntRound);
-  alloc(lay, dev, ShaderReflection::SsboRW, cntRound);
-  populate(dev, buf, cnt);
-  }
-
-VDescriptorArray::~VDescriptorArray() {
-  dev.descPool.notifyDestroy(this);
-  if(pool!=VK_NULL_HANDLE)
-    vkDestroyDescriptorPool(dev.device.impl, pool, nullptr);
-  }
-
-size_t VDescriptorArray::size() const {
-  return cnt;
-  }
 
 static VkDescriptorImageInfo imageBinding(AbstractGraphicsApi::Texture* texture, VkSampler sampler, uint32_t mipLevel) {
   auto* native = static_cast<VTexture*>(texture);
@@ -69,29 +29,68 @@ static VkDescriptorBufferInfo bufferBinding(VDevice& dev, AbstractGraphicsApi::B
   return {native!=nullptr ? native->impl : VK_NULL_HANDLE, 0, VK_WHOLE_SIZE};
   }
 
+VDescriptorArray::VDescriptorArray(VDevice& dev, AbstractGraphicsApi::Texture** tex, size_t cnt, uint32_t mipLevel, const Sampler& smp)
+  : VDescriptorArray(dev,tex,cnt,mipLevel) {
+  sampler = dev.samplers.get(smp);
+  for(auto& image : images)
+    image.sampler = sampler;
+  }
+
+VDescriptorArray::VDescriptorArray(VDevice& dev, AbstractGraphicsApi::Texture** tex, size_t cnt, uint32_t mipLevel)
+  : dev(dev), cnt(cnt), images(cnt), mipLevel(mipLevel), textureArray(true) {
+  for(size_t i=0; i<cnt; ++i)
+    images[i] = imageBinding(tex[i],sampler,mipLevel);
+  }
+
+VDescriptorArray::VDescriptorArray(VDevice& dev, AbstractGraphicsApi::Buffer** buf, size_t cnt)
+  : dev(dev), cnt(cnt), storage(cnt) {
+  for(size_t i=0; i<cnt; ++i) {
+    storage[i] = bufferBinding(dev,buf[i]);
+    if(buf[i]!=nullptr)
+      nonUniqId |= static_cast<VBuffer*>(buf[i])->nonUniqId;
+    }
+  }
+
+VDescriptorArray::~VDescriptorArray() {
+  dev.descPool.notifyDestroy(this);
+  }
+
+size_t VDescriptorArray::size() const {
+  return cnt;
+  }
+
+VkWriteDescriptorSet VDescriptorArray::write(VkDescriptorSet set, uint32_t binding, uint32_t first, uint32_t count) const {
+  assert(first<=cnt && count<=cnt-first);
+  VkWriteDescriptorSet w{};
+  w.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+  w.dstSet          = set;
+  w.dstBinding      = binding;
+  w.dstArrayElement = first;
+  w.descriptorCount = count;
+  if(textureArray) {
+    w.descriptorType = sampler!=VK_NULL_HANDLE ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    w.pImageInfo     = images.data()+first;
+    } else {
+    w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    w.pBufferInfo    = storage.data()+first;
+    }
+  return w;
+  }
+
 void VDescriptorArray::setTexture(size_t index, AbstractGraphicsApi::Texture* texture) {
   if(!textureArray)
     throw std::system_error(GraphicsErrc::UnsupportedExtension,"texture update of a buffer descriptor array");
   if(index>=cnt)
     throw std::out_of_range("descriptor array index");
-  const auto image = imageBinding(texture,sampler,mipLevel);
-  VkWriteDescriptorSet write{};
-  write.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-  write.dstSet=dset;
-  write.dstBinding=0;
-  write.dstArrayElement=uint32_t(index);
-  write.descriptorType=sampler!=VK_NULL_HANDLE ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-  write.descriptorCount=1;
-  write.pImageInfo=&image;
-  vkUpdateDescriptorSets(dev.device.impl,1,&write,0,nullptr);
+  images[index] = imageBinding(texture,sampler,mipLevel);
   dev.descPool.notifyUpdate(*this,uint32_t(index));
   if(!textures.empty())
     textures[index] = AbstractGraphicsApi::PTexture(texture);
   }
 
-template<class Resource, class Describe>
+template<class Resource, class Info, class Describe>
 std::optional<size_t> VDescriptorArray::updateSlots(std::vector<DSharedPtr<Resource*>>& retained, Resource* const* src,
-                                                    bool initialize, VkDescriptorType type, Describe describe) {
+                                                    bool initialize, std::vector<Info>& infos, Describe describe) {
   if(initialize) {
     if(!retained.empty())
       return std::nullopt;
@@ -103,7 +102,6 @@ std::optional<size_t> VDescriptorArray::updateSlots(std::vector<DSharedPtr<Resou
   if(retained.size()!=cnt)
     return std::nullopt;
 
-  using Info = std::invoke_result_t<Describe,Resource*>;
   std::vector<Info> values;
   std::vector<VPoolCache::Range> ranges;
   for(uint32_t i=0; i<cnt; ++i) {
@@ -117,23 +115,11 @@ std::optional<size_t> VDescriptorArray::updateSlots(std::vector<DSharedPtr<Resou
   if(values.empty())
     return 0;
 
-  std::vector<VkWriteDescriptorSet> writes;
-  writes.reserve(ranges.size());
   size_t offset = 0;
   for(const auto& range : ranges) {
-    auto& write            = writes.emplace_back();
-    write.sType            = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    write.dstSet           = dset;
-    write.dstArrayElement  = range.first;
-    write.descriptorType   = type;
-    write.descriptorCount  = range.count;
-    if constexpr(std::is_same_v<Info,VkDescriptorImageInfo>)
-      write.pImageInfo  = values.data()+offset;
-    else
-      write.pBufferInfo = values.data()+offset;
+    std::copy_n(values.data()+offset,range.count,infos.data()+range.first);
     offset += range.count;
     }
-  vkUpdateDescriptorSets(dev.device.impl,uint32_t(writes.size()),writes.data(),0,nullptr);
   dev.descPool.notifyUpdate(*this,ranges);
   for(const auto& range : ranges)
     for(uint32_t i=range.first; i<range.first+range.count; ++i)
@@ -144,14 +130,13 @@ std::optional<size_t> VDescriptorArray::updateSlots(std::vector<DSharedPtr<Resou
 std::optional<size_t> VDescriptorArray::update(AbstractGraphicsApi::Texture* const* tex, size_t count, bool initialize) {
   if(!textureArray || count!=cnt)
     return std::nullopt;
-  const auto type = sampler!=VK_NULL_HANDLE ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-  return updateSlots(textures,tex,initialize,type,[this](auto* value) { return imageBinding(value,sampler,mipLevel); });
+  return updateSlots(textures,tex,initialize,images,[this](auto* value) { return imageBinding(value,sampler,mipLevel); });
   }
 
 std::optional<size_t> VDescriptorArray::update(AbstractGraphicsApi::Buffer* const* buf, size_t count, bool initialize) {
   if(textureArray || count!=cnt)
     return std::nullopt;
-  const auto changed = updateSlots(buffers,buf,initialize,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+  const auto changed = updateSlots(buffers,buf,initialize,storage,
                                    [this](auto* value) { return bufferBinding(dev,value); });
   if(changed && *changed!=0) {
     nonUniqId = NonUniqResId::I_None;
@@ -161,90 +146,6 @@ std::optional<size_t> VDescriptorArray::update(AbstractGraphicsApi::Buffer* cons
     }
   return changed;
   }
-
-void VDescriptorArray::alloc(VkDescriptorSetLayout lay, VDevice &dev, ShaderReflection::Class cls, size_t cnt) {
-  VkDescriptorPoolSize       poolSize = {};
-  poolSize.type            = nativeFormat(cls);
-  poolSize.descriptorCount = uint32_t(cnt);
-
-  VkDescriptorPoolCreateInfo poolInfo = {};
-  poolInfo.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-  poolInfo.maxSets       = 1;
-  poolInfo.flags         = 0; // VK_DESCRIPTOR_POOL_CREATE_HOST_ONLY_BIT_EXT;
-  poolInfo.poolSizeCount = 1;
-  poolInfo.pPoolSizes    = &poolSize;
-  poolInfo.flags         = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
-  vkAssert(vkCreateDescriptorPool(dev.device.impl, &poolInfo, nullptr, &pool));
-
-  VkDescriptorSetAllocateInfo allocInfo = {};
-  allocInfo.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-  //allocInfo.pNext              = &vinfo;
-  allocInfo.descriptorPool     = pool;
-  allocInfo.descriptorSetCount = 1;
-  allocInfo.pSetLayouts        = &lay;
-  vkAssert(vkAllocateDescriptorSets(dev.device.impl,&allocInfo,&dset));
-  }
-
-void VDescriptorArray::populate(VDevice &dev, AbstractGraphicsApi::Texture **t, size_t cnt, uint32_t mipLevel, const Sampler* smp) {
-  const bool is3DImage = false; //TODO
-  nonUniqId = NonUniqResId::I_None;
-
-  // 16 is non-bindless limit
-  SmallArray<VkDescriptorImageInfo,16> imageInfo(cnt);
-  for(size_t i=0; i<cnt; ++i) {
-    VTexture* tex = reinterpret_cast<VTexture*>(t[i]);
-    imageInfo[i].imageLayout = tex!=nullptr ? tex->defaultLayout() : VK_IMAGE_LAYOUT_UNDEFINED;
-    imageInfo[i].imageView   = tex!=nullptr ? tex->view(ComponentMapping(), mipLevel, is3DImage, false) : VK_NULL_HANDLE;
-    imageInfo[i].sampler     = smp!=nullptr ? dev.samplers.get(*smp) : VK_NULL_HANDLE;
-    // TODO: support mutable textures in bindless
-    assert(tex==nullptr || tex->nonUniqId==0);
-    if(tex!=nullptr)
-      nonUniqId |= tex->nonUniqId;
-    }
-
-  VkWriteDescriptorSet descriptorWrite = {};
-  descriptorWrite.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-  descriptorWrite.dstSet          = dset;
-  descriptorWrite.dstBinding      = 0;
-  descriptorWrite.dstArrayElement = 0;
-  descriptorWrite.descriptorType  = smp!=nullptr ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-  descriptorWrite.descriptorCount = uint32_t(cnt);
-  descriptorWrite.pImageInfo      = imageInfo.get();
-
-  vkUpdateDescriptorSets(dev.device.impl, 1, &descriptorWrite, 0, nullptr);
-  }
-
-void VDescriptorArray::populate(VDevice &dev, AbstractGraphicsApi::Buffer **b, size_t cnt) {
-  nonUniqId = NonUniqResId::I_None;
-  // 16 is non-bindless limit
-  SmallArray<VkDescriptorBufferInfo,16> bufInfo(cnt);
-  for(size_t i=0; i<cnt; ++i) {
-    VBuffer* buf = reinterpret_cast<VBuffer*>(b[i]);
-    bufInfo[i].buffer = buf!=nullptr ? buf->impl : VK_NULL_HANDLE;
-    bufInfo[i].offset = 0;
-    bufInfo[i].range  = VK_WHOLE_SIZE;
-    if(!dev.props.hasRobustness2 && buf==nullptr) {
-      bufInfo[i].buffer = dev.dummySsbo().impl;
-      bufInfo[i].offset = 0;
-      bufInfo[i].range  = 0;
-      }
-    // assert(buf->nonUniqId==0);
-    if(buf!=nullptr)
-      nonUniqId |= buf->nonUniqId;
-    }
-
-  VkWriteDescriptorSet descriptorWrite = {};
-  descriptorWrite.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-  descriptorWrite.dstSet          = dset;
-  descriptorWrite.dstBinding      = uint32_t(0);
-  descriptorWrite.dstArrayElement = 0;
-  descriptorWrite.descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-  descriptorWrite.descriptorCount = uint32_t(cnt);
-  descriptorWrite.pBufferInfo     = bufInfo.get();
-
-  vkUpdateDescriptorSets(dev.device.impl, 1, &descriptorWrite, 0, nullptr);
-  }
-
 
 VDescriptorHeapArray::VDescriptorHeapArray(VDevice& dev, AbstractGraphicsApi::Texture** tex, size_t cnt, uint32_t mipLevel)
   : VDescriptorHeapArray(dev, tex, cnt, mipLevel, nullptr){
