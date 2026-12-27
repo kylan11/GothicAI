@@ -21,6 +21,8 @@ All in `server/src/gothic_ai/`.
 
 ## Services
 
+For [local speech](../launcher.md#local-speech-on-linux), `launcher/core` runs one audio.cpp server for Voxtral and VoxCPM2. The `voxcpm-local` provider in `tts-service/src/gothic_tts/providers/local.py` streams PCM from this server. Its references are single recordings with matching subtitles in a separate `voxcpm/` cache under the edition’s original voices directory.
+
 | Service | What | Where does he work | How the server finds it |
 |---|---|---|---|
 | `asr-service/` | speech recognition: Inworld STT, name prompts; spare-subscription ChatGPT; `src/gothic_asr/laughter.py` — HTTP-laugh-detector; Voxtral (audio.cpp) pick out | customer on a game machine (Mac or Ryzen), Inworld API; model — dev-ubuntu | `--asr-url`, `GOTHIC_ASR_URL`; at `gothic-asr`: `--no-laughter`, `--laughter-url`, `GOTHIC_LAUGHTER_URL`, `laughter FILES` |

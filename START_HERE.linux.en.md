@@ -8,8 +8,8 @@
 - A graphics driver with Vulkan support (`libvulkan.so.1`). Use Mesa for AMD or Intel, or the NVIDIA driver for NVIDIA cards.
 - Gothic II Gold with Night of the Raven installed through Steam in English, Polish or Russian. A Proton installation works too. Gothic AI only reads its game files.
 - The launcher detects the installation language automatically. To change only the AI conversation language, set `game.language` or `GAME_LANG` to `en`, `pl` or `ru`. Original dialogue, voice samples and saves stay with the installed edition. [Polish voice verification](https://github.com/kaifaty/GothicAI/issues/2077) is ongoing.
-- A ChatGPT subscription and an Inworld API key. Inworld recognizes player speech and voices NPCs.
-- Internet access to download Python and libraries during setup and to get NPC responses and voices during play.
+- A ChatGPT subscription for NPC dialogue. The default speech providers use an Inworld key. This fork also supports [local speech on Linux](docs/launcher.md#local-speech-on-linux) with Voxtral and VoxCPM2.
+- Internet access for the initial downloads and for ChatGPT responses during play.
 - A microphone and PortAudio. Install it with `sudo apt install libportaudio2` (Ubuntu or Debian), `sudo dnf install portaudio` (Fedora) or `sudo pacman -S portaudio` (Arch). Without PortAudio the game runs, but NPCs cannot hear you.
 
 ## First-time setup
@@ -24,7 +24,7 @@
    ```
 
    This takes a few minutes. The prepared data and videos are stored in `~/.cache/gothic-ai/base`.
-3. Switch to the game directory and run `./Setup-GothicAI.sh --game-dir "/path/to/Gothic II"` with the same path. The script checks Vulkan and PortAudio, sets up the AI services, asks for your Inworld key and opens the browser for ChatGPT sign-in. Initial setup downloads several hundred megabytes.
+3. Switch to the game directory and run `./Setup-GothicAI.sh --game-dir "/path/to/Gothic II"` with the same path. For [local speech](docs/launcher.md#local-speech-on-linux), add `--local-speech /path/to/audiocpp_server` to skip the Inworld key prompt. Setup checks Vulkan and PortAudio, prepares the services and opens a browser for ChatGPT sign-in.
 4. Close the terminal when you see “Готово” (Done).
 
 Gothic AI itself needs no administrator privileges and installs nothing system-wide. If Vulkan or PortAudio is missing, `Setup-GothicAI.sh` shows the install command for your distribution.

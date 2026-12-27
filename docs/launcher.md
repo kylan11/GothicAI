@@ -32,6 +32,41 @@ Player voice by default recognizes Inworld STT, the backup provider — ChatGPT.
 
 Original NPC (`tts.original_voices = true` by default): the kernel transfers the TTS folder to the game, the service itself prepares snapshots without ffmpeg and clones in the background Inworld; before they are ready, invented voices sound, progress is seen in the magazine TTS. Inworld cloning no more than two voices per minute: the first preparation of all 36 takes about 18–20 minutes, with 429, the service waits and repeats the same voice without delaying the lines.
 
+### Local speech on Linux
+
+The local profile uses Voxtral to transcribe your voice and VoxCPM2 to speak NPC replies. No Inworld key or cloud speech fallback is configured. The NPC dialogue model is separate. The default ChatGPT profile still needs sign-in and sends conversation text to ChatGPT.
+
+1. Download [audio.cpp v0.9.9](https://github.com/0xShug0/audio.cpp/releases/tag/v0.9.9) for your GPU. Extract `audiocpp_server` and its runtime files. The example uses the ROCm build on an AMD GPU.
+2. Download [VoxCPM2 Q8_0](https://huggingface.co/audio-cpp/audio.cpp-gguf/tree/main/VoxCPM2-GGUF) and [Voxtral Mini Realtime Q4_K](https://huggingface.co/mistral-experimental/AudioCPP-Voxtral-Mini-4B-Realtime-2602-GGUF). Save this `server.json` beside the executable and replace the two absolute paths. Keep the model IDs and streaming modes as shown.
+
+```json
+{
+  "backend": "hip", "device": 0, "threads": 4,
+  "lazy_load": false, "max_loaded_models": 2,
+  "models": [
+    {
+      "id": "voxcpm2", "family": "voxcpm2", "task": "tts", "mode": "streaming",
+      "path": "/path/to/voxcpm2-q8_0.gguf",
+      "session_options": {"voxcpm2.prompt_cache_slots": 48}
+    },
+    {
+      "id": "voxtral-realtime", "family": "voxtral_realtime", "task": "asr", "mode": "streaming",
+      "path": "/path/to/voxtral-mini-4b-realtime-2602-q4_k.gguf"
+    }
+  ]
+}
+```
+
+3. Run setup from the fork. This saves the local speech settings for future launches.
+
+```bash
+./Setup-GothicAI.sh --game-dir "/path/to/Gothic II" --local-speech /path/to/audiocpp_server
+```
+
+The launcher starts one server on a free loopback port and stops it when the session ends. Leave `voice.voxtral_url` empty to use this server. The profile uses volume for mouth movement and disables the remote laughter detector. You can turn off microphone input with `voice.enabled = false` and keep NPC voices.
+
+On the first run, the TTS service pairs one short recording per story NPC with its subtitle from the installed game. The English cache is under `voices/original/en/voxcpm/`. Missing references and other NPCs use generated voices. Local synthesis adds pauses at sentence endings. Pronunciation and acting can vary, especially with names. Set `tts.original_voices = false` to skip recordings or `tts.enabled = false` for subtitles only.
+
 ### Ryzen (Linux)
 
  Linux window verification status is partial: assembly and game smook were held in a separate clone `~/gothic-ai/launcher-app/`. The first criterion of readiness is real `scripts/ryzen-play.sh update` with Mac and opening the window with the set label — **remains untested**.  `~/gothic-ai/play` and `gothic-ai.desktop` have not changed; unit-tests with replacement assembly do not replace this test.
@@ -204,7 +239,7 @@ When you first run the kernel suggests taking values from `.env` to the root of 
 1. Select the Steam installation or enter its path. The launcher checks the Night of the Raven archives, scripts and subtitles. It checks the font and Lobart's voice after preparing an English or Polish installation.
 2. **Brain NPC.** Sign "in via ChatGPT"(button into the) browser or key API. The "Check" button sends one line to Xardas and shows the delay.
 3. **Player's voice.** Options: off, Inworld (default), Voxtral on your server, ChatGPT, key OpenAI. Default spare — ChatGPT. The Inworld common key field is shown for recognition and voiceover when selected Inworld;  Voxtral address – only when selected by primary or backup recognition. Microphone selection and level indicator. The "Say a Phrase" button shows the recognized text.
-4. **Voiceover NPC.** Options: subtitles only, Inworld, VoxCPM2 on your server. Button "Listen to Xardas".
+4. **Voiceover NPC.** Choose subtitles only, Inworld, local VoxCPM2 or your own speech server. Use “Listen to Xardas” to check the selected voice.
 
 **Main screen screen.**
 - play "and" Continue "buttons" with the last save number and time;
@@ -218,6 +253,8 @@ When you first run the kernel suggests taking values from `.env` to the root of 
 **Icon** —  YouTube channel logo: red wax printing from our "G".  48 px – photo of printing on parchment, as on a channel avatar;  16–32 px – flat print from a brandbook on the same parchment. Tile holds a macOS: 824 px grid with 184 rounded on canvas 1024. In the Mac menu bar – template: print silhouette with cut "G", in the Linux tray – color flat printing. All files `src-tauri/icons/` collector [`icons-src/build.py`](../launcher/app/icons-src/build.py) from two sources next to him; team at the beginning of the script.
 
 ## Plan and log
+
+2026-12-27. Added the local speech profile for VoxCPM2 and Voxtral. The launcher manages one audio.cpp process for both services and for the speech tests.
 
 2026-12-27. Added automatic detection of the English Steam edition, Windows-1252 import and separate English save slots. The conversation language also controls the microphone prompts and trade window.
 

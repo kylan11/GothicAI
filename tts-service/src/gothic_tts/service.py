@@ -43,6 +43,7 @@ from . import originals
 from .providers import TtsError, TtsProvider, Voice
 from .providers.base import WordTiming
 from .providers.inworld import InworldTTS, _UnknownVoice
+from .providers.local import LocalVoxCPM
 from .synthesizer import Synthesizer
 
 log = logging.getLogger(__name__)
@@ -79,7 +80,7 @@ def load_original_voices(directory: str | Path = DEFAULT_ORIGINAL_VOICES) -> dic
         if not sample.is_file():
             log.warning("original voice %s skipped: no sample %s", cid, sample)
             continue
-        voice = Voice(f"{cid}@original", sample=str(sample))
+        voice = Voice(f"{cid}@original", sample=str(sample), reference_text=entry.get("reference_text", ""))
         for alias in (cid, *entry.get("aliases", [])):
             voices[alias.casefold()] = voice
     return voices
@@ -105,7 +106,11 @@ class TtsService:
         self.original_voices: dict[str, Voice] = {}
 
     async def serve_forever(self, started=None) -> None:
-        await self._publish_originals()
+        local = isinstance(self.synthesizer.primary, LocalVoxCPM)
+        if local:
+            await self._prepare_originals()
+        else:
+            await self._publish_originals()
         async with serve(
             self._handler, self.host, self.port, max_size=2**20, process_request=self._health,
             origins=LOCAL_ORIGINS,
@@ -114,7 +119,7 @@ class TtsService:
             log.info("listening on ws://%s:%d", self.host, self.port)
             preparation = (
                 asyncio.create_task(self._prepare_originals())
-                if self.original_voices_dir is not None else None
+                if self.original_voices_dir is not None and not local else None
             )
             try:
                 if started is not None:
@@ -160,7 +165,9 @@ class TtsService:
             return
         started = time.monotonic()
         provider = self.synthesizer.primary
-        manifest = self.original_voices_dir / "manifest.json"
+        local = isinstance(provider, LocalVoxCPM)
+        directory = self.original_voices_dir / "voxcpm" if local else self.original_voices_dir
+        manifest = directory / "manifest.json"
         if isinstance(provider, InworldTTS) and os.environ.get(provider.api_key_env) and manifest.is_file():
             try:
                 snapshots = load_original_voices(self.original_voices_dir)
@@ -183,13 +190,19 @@ class TtsService:
 
             if self.game_dir is not None:
                 await asyncio.to_thread(
-                    originals.prepare, self.game_dir, self.original_voices_dir, progress=progress
+                    originals.prepare, self.game_dir, directory, progress=progress, single_line=local
                 )
-            snapshots = load_original_voices(self.original_voices_dir)
+            snapshots = load_original_voices(directory)
         except Exception as err:
+            if local:
+                self.original_voices.clear()
             log.warning(
                 "original voice preparation unavailable: %s", " ".join(str(err).split())
             )
+            return
+        if local:
+            self.original_voices = snapshots
+            log.info("Local voices ready: %d characters", len({v.id for v in snapshots.values()}))
             return
         if not isinstance(provider, InworldTTS) or not os.environ.get(provider.api_key_env):
             log.info(

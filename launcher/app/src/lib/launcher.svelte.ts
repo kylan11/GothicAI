@@ -23,6 +23,7 @@ export type Line = { t: number; tone: Tone; text: string; meta?: string };
 
 export const SERVICE_NAMES: Record<string, string> = {
   prepare: "Подготовка базы игры",
+  audio: "Локальные модели речи",
   asr: "Голос игрока",
   tts: "Озвучка NPC",
   server: "ИИ-сервер",

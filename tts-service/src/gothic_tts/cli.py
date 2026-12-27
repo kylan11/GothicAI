@@ -156,8 +156,7 @@ def _write(path: str, data: bytes) -> None:
 
 
 def _add_provider_args(p: argparse.ArgumentParser) -> None:
-    # Inworld TTS-2 with no fallback: while Inworld is unavailable the game shows subtitles. Self-hosted
-    # VoxCPM2 (`--fallback voxcpm`) is off since the voices are Inworld's alone.
+    # Without a fallback, the game shows subtitles if the provider is unavailable.
     # Never `codex` by default: its conversational voice paraphrases (see providers/codex.py)
     p.add_argument(
         "--provider",

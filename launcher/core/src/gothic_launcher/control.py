@@ -488,13 +488,16 @@ class Control:
         if self._testing.locked():
             raise RequestError("Уже идёт другая проверка")
         async with self._testing, self._helper():
-            proc = next(
-                p for p in services(config, layout, ports, cwd=self.log_root / "checks") if p.name == name
-            )
+            procs = services(config, layout, ports, cwd=self.log_root / "checks")
+            proc = next(p for p in procs if p.name == name)
             lock = SessionFile(self.state_file)
             lock.acquire()  # AlreadyRunning: `gothic-launcher up` runs in a terminal
             try:
-                async with temporary(proc, self.log_root / "checks" / f"{name}.log", lock):
+                async with contextlib.AsyncExitStack() as stack:
+                    for child in procs:
+                        if child.name == "audio" or child is proc:
+                            log = self.log_root / "checks" / f"{child.name}.log"
+                            await stack.enter_async_context(temporary(child, log, lock))
                     yield
             except NotReady as err:
                 raise RequestError(f"Сервис для проверки не запустился: {err}") from None

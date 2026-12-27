@@ -25,7 +25,13 @@ export type Settings = {
     loudness: number | "none" | null;
   };
   mods: { enabled: boolean; dir: string | null; disabled: string[]; catalog_url: string | null };
-  paths: { repo: string | null; uv: string | null; game_bin: string | null; game_home: string | null };
+  paths: {
+    repo: string | null;
+    uv: string | null;
+    audio_server: string | null;
+    game_bin: string | null;
+    game_home: string | null;
+  };
 };
 
 export type PatchProvenanceEntry = {

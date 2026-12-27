@@ -95,7 +95,9 @@ class Synthesizer:
         errors: list[str] = []
         leveler = self.leveler
         for p in providers:
-            selected = original_voice if original_voice is not None and p.supports_cloning else voice
+            # Local recordings and remote clone IDs stay with the provider that prepared them.
+            use_original = p is self.primary and p.supports_cloning
+            selected = original_voice if original_voice is not None and use_original else voice
             first: float | None = None
             line = leveler.start(p.name, selected.id, p.rate) if leveler is not None else None
             pending_words: list[WordTiming] = []

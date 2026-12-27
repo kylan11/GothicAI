@@ -3,18 +3,17 @@
 #
 # Checks the computer (x86-64, the Vulkan loader of the graphics driver, PortAudio for the microphone),
 # prepares the AI services' Python environments exactly as locked, then `gothic-launcher setup`: the game
-# folder (found in Steam, else asked here), the remote-only profile, the Inworld key (hidden input) and
-# the ChatGPT sign-in in the browser. Existing settings, keys, saves and builds stay; only what is missing
-# is done. Nothing is installed system-wide and nothing runs as root.
+# folder, speech providers and ChatGPT sign-in. Only the Inworld profile needs an Inworld key.
+# Nothing is installed system-wide and nothing runs as root.
 #
-#   ./Setup-GothicAI.sh [--game-dir <folder>] [--change-key]
+#   ./Setup-GothicAI.sh [--game-dir <folder>] [--local-speech EXE] [--change-key]
 set -uo pipefail
 
 GOTHIC_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/linux/common.sh
 source "$GOTHIC_ROOT/scripts/linux/common.sh"
 
-usage() { say "Запуск: ./Setup-GothicAI.sh [--game-dir <папка Gothic II>] [--change-key]"; }
+usage() { say "Запуск: ./Setup-GothicAI.sh [--game-dir <папка Gothic II>] [--local-speech EXE] [--change-key]"; }
 
 game_dir=()
 options=()
@@ -25,6 +24,10 @@ while (($#)); do
       game_dir=(--game-dir "$2")
       shift ;;
     --game-dir=*) game_dir=(--game-dir "${1#--game-dir=}") ;;
+    --local-speech)
+      if (($# < 2)); then usage; exit 2; fi
+      options+=("$1" "$2")
+      shift ;;
     --change-key) options+=(--change-key) ;;
     -h | --help) usage; exit 0 ;;
     *) usage; exit 2 ;;

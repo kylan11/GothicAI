@@ -331,6 +331,29 @@ def rms_db(x: np.ndarray) -> float:
     return float(20 * np.log10(np.sqrt((x**2).mean()) + 1e-9))
 
 
+def _prompt(cid: str, index, texts, out: Path) -> dict:
+    # Continuation cloning needs one clean recording paired with its exact subtitle.
+    choices = []
+    for line in ORIGINAL_LINES[cid]:
+        text = texts.get(line, "").strip()
+        if not text or line not in index:
+            continue
+        audio = trim(decode(*index[line]))
+        duration = len(audio) / RATE
+        if 1.2 <= duration <= 12:
+            rank = (any(mark in text for mark in ("(", "!", "...", "…")), abs(duration - 5))
+            choices.append((rank, line, text, audio))
+    if not choices:
+        raise ValueError(f"{cid}: no short transcribed recording")
+    _, line, text, audio = min(choices, key=lambda x: x[0])
+    path = out / f"{cid}.wav"
+    write_wav(path, audio)
+    return {
+        "id": cid, "aliases": CHARACTERS[cid][2], "file": str(path),
+        "line": line, "reference_text": text,
+    }
+
+
 def build(cid: str, index, texts, out: Path) -> dict:
     name, tokens, aliases = CHARACTERS[cid]
     pinned = ORIGINAL_LINES.get(cid)
@@ -482,6 +505,7 @@ def prepare(
     ou: Path | None = None,
     ids: list[str] | None = None,
     progress: Callable[[int, int], None] | None = None,
+    single_line: bool = False,
 ) -> Path:
     """Reuse matching snapshots or rebuild them synchronously; callers run this in a worker thread."""
     game = Path(game_dir).expanduser().resolve()
@@ -490,7 +514,7 @@ def prepare(
         if stale.is_dir():
             shutil.rmtree(stale)
     with base.resolve(game) as selected:
-        return _prepare(selected, out, ou=ou, ids=ids, progress=progress)
+        return _prepare(selected, out, ou=ou, ids=ids, progress=progress, single_line=single_line)
 
 
 def _prepare(
@@ -500,8 +524,11 @@ def _prepare(
     ou: Path | None,
     ids: list[str] | None,
     progress: Callable[[int, int], None] | None,
+    single_line: bool = False,
 ) -> Path:
     source = {"base_fingerprint": selected.fingerprint}
+    if single_line:
+        source["mode"] = "single-line-prompt"
     if ou is not None:
         source["ou_sha256"] = hashlib.sha256(ou.read_bytes()).hexdigest()
     only = ids or list(CHARACTERS)
@@ -531,10 +558,11 @@ def _prepare(
     index = speech_index(selected)
     texts = _texts(selected, ou)
     out.mkdir(parents=True, exist_ok=True)
+    make = _prompt if single_line else build
     with tempfile.TemporaryDirectory(prefix=".snapshots-", dir=out) as staging:
         for done, cid in enumerate(only, 1):
             try:
-                result = build(cid, index, texts, Path(staging))
+                result = make(cid, index, texts, Path(staging))
             except (ValueError, OSError, KeyError, struct.error) as error:
                 result = {"id": cid, "name": CHARACTERS[cid][0], "error": str(error)}
             if "file" in result:

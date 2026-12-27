@@ -26,7 +26,9 @@ from .commands import (
     ENGLISH_STOCK_PROGRAM,
     LEGACY_STOCK_PROGRAM,
     POLISH_STOCK_PROGRAM,
+    LaunchError,
     Layout,
+    audio_server,
     base_cache_env,
     latest_save,
     native_catalog,
@@ -478,12 +480,22 @@ async def _llm(config: Config, http: httpx.AsyncClient) -> Check:
             return Check(llm.backend, True, "Заглушка", "Ответы без модели, для проверок")
 
 
+def local_audio(config: Config) -> Check:
+    try:
+        audio_server(config)
+    except LaunchError as err:
+        return Check("audio", False, "audio.cpp", str(err))
+    return Check("audio", True, "audio.cpp", "Starts with the game")
+
+
 async def _asr(name: str, config: Config, http: httpx.AsyncClient, lang: str) -> Check:
     provider = name.partition(":")[0]
     match provider:
         case "inworld":
             return await _inworld(config.secrets.inworld_api_key, http, lang)
         case "voxtral":
+            if config.settings.paths.audio_server and not config.settings.voice.voxtral_url:
+                return local_audio(config)
             url = (config.settings.voice.voxtral_url or DEFAULT_VOXTRAL_URL).rstrip("/")
             return await _http("voxtral", "Voxtral на своём сервере", f"{url}/health", http)
         case "chatgpt":
@@ -503,6 +515,8 @@ async def _tts(name: str, config: Config, http: httpx.AsyncClient, lang: str) ->
         case "voxcpm":
             url = config.settings.tts.voxcpm_url or DEFAULT_VOXCPM_URL
             return await _tcp("voxcpm", "VoxCPM2 на своём сервере", url)
+        case "voxcpm-local":
+            return local_audio(config)
         case "openai":
             ok = bool(config.secrets.openai_api_key)
             return Check("openai", ok, "Ключ OpenAI", "Ключ задан" if ok else "Ключ не задан")

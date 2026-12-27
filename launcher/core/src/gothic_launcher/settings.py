@@ -159,9 +159,9 @@ _check_a2f_emotions = check_a2f_emotions
 class TtsSettings(_Section):
     enabled: bool = Field(True, title="Озвучка NPC", description="Выключено: только субтитры")
     original_voices: bool = Field(
-        True, title="Оригинальные голоса", description="Клоны оригинальных голосов сюжетных NPC в Inworld"
+        True, title="Оригинальные голоса", description="Голоса сюжетных NPC в Inworld или локальном VoxCPM2"
     )
-    provider: str = Field("inworld", title="Голоса", description="inworld, voxcpm или openai:…")
+    provider: str = Field("inworld", title="Голоса", description="inworld, voxcpm-local, voxcpm или openai:…")
     fallback: str = Field("none", title="Запасные голоса", description="none: без запасного")
     voxcpm_url: str | None = Field(None, title="Адрес VoxCPM2")
     loudness: float | Literal["none"] | None = Field(
@@ -198,6 +198,7 @@ class TtsSettings(_Section):
 
 
 class PathSettings(_Section):
+    audio_server: Path | None = Field(None, title="Локальный audiocpp_server рядом с server.json")
     repo: Path | None = Field(None, title="Репозиторий", description="Пусто: тот, где лежит лаунчер")
     uv: Path | None = Field(None, title="Путь к uv", description="Пусто: найти самому")
     game_bin: Path | None = Field(

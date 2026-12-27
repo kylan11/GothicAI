@@ -144,6 +144,19 @@
    "PathSettings": {
     "additionalProperties": false,
     "properties": {
+     "audio_server": {
+      "anyOf": [
+       {
+        "format": "path",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Локальный audiocpp_server рядом с server.json"
+     },
      "repo": {
       "anyOf": [
        {

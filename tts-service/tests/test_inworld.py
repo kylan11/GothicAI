@@ -597,7 +597,8 @@ async def test_original_preparation_never_delays_a_game_line(api, tmp_path, monk
     finish_snapshots = threading.Event()
     loop = asyncio.get_running_loop()
 
-    def prepare(*args, progress):
+    def prepare(*args, progress, single_line):
+        assert single_line is False
         loop.call_soon_threadsafe(snapshots_started.set)
         assert finish_snapshots.wait(5)
         progress(36, 36)

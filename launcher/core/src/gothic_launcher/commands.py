@@ -137,12 +137,13 @@ class Ports:
     server: int
     asr: int
     tts: int
+    audio: int = 47830
 
     @classmethod
     def free(cls) -> Ports:
         """Ports nobody listens on now (kept for the whole session, so a restarted service keeps its
         address and the game reconnects to the same url)."""
-        socks = [socket.socket() for _ in range(3)]
+        socks = [socket.socket() for _ in range(4)]
         try:
             for s in socks:
                 s.bind(("127.0.0.1", 0))
@@ -491,10 +492,34 @@ def stock_language(program: str | None) -> str:
     return STOCK_PROGRAM_LANGUAGES.get(program or "", "ru")
 
 
+def audio_server(config: Config) -> Path:
+    path = config.settings.paths.audio_server
+    if not path:
+        raise LaunchError("Set paths.audio_server to the audiocpp_server executable for local speech.")
+    executable = path.expanduser().absolute()
+    model_config = executable.with_name("server.json")
+    if not executable.is_file() or not os.access(executable, os.X_OK) or not model_config.is_file():
+        raise LaunchError(f"Local speech needs executable {executable} and {model_config}")
+    return executable
+
+
 def services(config: Config, layout: Layout, ports: Ports, cwd: Path) -> list[Proc]:
-    """In start order: ASR and TTS (when on), then the AI server that uses them."""
+    """Local audio when selected, ASR and TTS, then the AI server that uses them."""
     s, keys = config.settings, config.secrets
     procs: list[Proc] = []
+    audio = s.paths.audio_server
+    local_asr = s.voice.enabled and not s.voice.voxtral_url and "voxtral" in (
+        s.voice.provider, s.voice.fallback
+    )
+    local_tts = s.tts.enabled and "voxcpm-local" in (s.tts.provider, s.tts.fallback)
+    audio_url = f"http://127.0.0.1:{ports.audio}"
+    if local_tts or (audio and local_asr):
+        executable = audio_server(config)
+        model_config = executable.with_name("server.json")
+        procs.append(Proc("audio", [
+            str(executable), "--config", str(model_config), "--no-ui", "--host", "127.0.0.1",
+            "--port", str(ports.audio),
+        ], cwd, health=f"{audio_url}/health"))
     backend = "off" if s.llm.backend == "fake" else s.llm.backend
     server_args = [
         "--port", str(ports.server), "--no-console", "--journal",
@@ -521,13 +546,18 @@ def services(config: Config, layout: Layout, ports: Ports, cwd: Path) -> list[Pr
         if keys.inworld_api_key:
             env["INWORLD_API_KEY"] = keys.inworld_api_key
         argv = ["--port", str(ports.asr), "--provider", s.voice.provider, "--fallback", s.voice.fallback]
+        if audio and local_asr:
+            env["GOTHIC_VOXTRAL_URL"] = audio_url
+            argv.append("--no-warmup")
         laughter_url = s.voice.laughter_url
-        if not laughter_url and s.llm.decider_url:
+        if not laughter_url and s.llm.decider_url and not (audio and local_asr):
             host = urlsplit(s.llm.decider_url).hostname
             if host and ":" in host:
                 host = f"[{host}]"
             laughter_url = f"http://{host}:47838" if host else None
         argv += _opt("--laughter-url", laughter_url)
+        if audio and local_asr and not laughter_url:
+            argv.append("--no-laughter")
         procs.append(_service(layout, "asr", "asr-service", "gothic-asr", argv, env, ports.asr, cwd))
         server_args += ["--asr-url", f"ws://127.0.0.1:{ports.asr}"] + _opt("--mic-device", s.voice.mic_device)
     else:
@@ -540,7 +570,14 @@ def services(config: Config, layout: Layout, ports: Ports, cwd: Path) -> list[Pr
             env["GOTHIC_VOXCPM_URL"] = s.tts.voxcpm_url
         if keys.inworld_api_key:
             env["INWORLD_API_KEY"] = keys.inworld_api_key
-        argv = ["--port", str(ports.tts), "--provider", s.tts.provider, "--fallback", s.tts.fallback]
+
+        def spec(name: str) -> str:
+            return f"voxcpm-local:port={ports.audio}" if name == "voxcpm-local" else name
+
+        argv = ["--port", str(ports.tts), "--provider", spec(s.tts.provider)]
+        argv += ["--fallback", spec(s.tts.fallback)]
+        if s.tts.provider == "voxcpm-local":
+            argv.append("--no-warmup")
         if layout.standalone_game is None:
             argv += ["--game-dir", str(layout.game_dir)]
         if layout.standalone_game is not None or not s.tts.original_voices:

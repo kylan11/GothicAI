@@ -24,6 +24,7 @@ export const ASR_FALLBACK: Option[] = [...ASR, { value: "none", label: "Без �
 
 export const TTS: Option[] = [
   { value: "inworld", label: "Inworld" },
+  { value: "voxcpm-local", label: "VoxCPM2 (audio.cpp на этом компьютере)" },
   { value: "voxcpm", label: "VoxCPM2 на своём сервере" },
   { value: "openai", label: "Ключ OpenAI" },
 ];

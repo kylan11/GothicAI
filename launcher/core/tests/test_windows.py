@@ -465,7 +465,8 @@ def setup_env(tmp_path, monkeypatch):
 
 
 def setup_args(**kwargs):
-    return type("Args", (), {"game_dir": None, "change_key": False, "check": False, **kwargs})()
+    defaults = {"game_dir": None, "local_speech": None, "change_key": False, "check": False}
+    return type("Args", (), {**defaults, **kwargs})()
 
 
 def test_setup_sets_the_remote_profile_and_takes_the_key_hidden(setup_env, tmp_path, monkeypatch, capsys):
@@ -724,3 +725,36 @@ def test_real_windows_lock_refuses_a_second_handle(tmp_path):
         first.release()
     with contextlib.suppress(FileNotFoundError):
         (tmp_path / "launcher.json").unlink()
+
+
+def test_local_speech_setup_persists_without_inworld(setup_env, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli.getpass, "getpass", lambda _: pytest.fail("unexpected Inworld key prompt"))
+    folder = _stock_installation(tmp_path / "Gothic II", monkeypatch)
+    exe = tmp_path / "audiocpp_server"
+    exe.touch(mode=0o755)
+    (tmp_path / "server.json").write_text("{}")
+    cli.setup(setup_args(game_dir=str(folder), local_speech=exe))
+    cli.setup(setup_args(game_dir=str(folder)))
+    saved = Config.load(setup_env.dir)
+    assert cli._providers_in_use(saved) == {"chatgpt", "none", "voxcpm-local", "voxtral"}
+    assert saved.settings.paths.audio_server == exe
+    assert saved.secrets.inworld_api_key is None
+    assert "Inworld" not in capsys.readouterr().out
+
+
+def test_local_speech_validates_before_replacing_existing_settings(setup_env, tmp_path, monkeypatch):
+    setup_env.set("llm.backend", "local")
+    setup_env.save()
+    before = setup_env.settings_path.read_bytes()
+    monkeypatch.setattr(cli, "login", lambda _: pytest.fail("unexpected ChatGPT sign-in"))
+    folder = _stock_installation(tmp_path / "Gothic II", monkeypatch)
+    exe = tmp_path / "audiocpp_server"
+    args = setup_args(game_dir=str(folder), local_speech=exe)
+    assert cli.setup(args) == 2
+    assert setup_env.settings_path.read_bytes() == before
+    exe.touch(mode=0o755)
+    (tmp_path / "server.json").write_text("{}")
+    cli.setup(args)
+    saved = Config.load(setup_env.dir)
+    assert saved.settings.llm.backend == "local"
+    assert saved.settings.tts.provider == "voxcpm-local"

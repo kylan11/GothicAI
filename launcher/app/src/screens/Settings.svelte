@@ -75,7 +75,9 @@
             <Setting key="secrets.inworld_api_key" kind="secret" />
           {/if}
           <Setting key="tts.fallback" kind="choice" options={TTS_FALLBACK} />
-          <Setting key="tts.voxcpm_url" placeholder="ws://127.0.0.1:47831" mono />
+          {#if s.tts.provider === "voxcpm" || s.tts.fallback === "voxcpm"}
+            <Setting key="tts.voxcpm_url" placeholder="ws://127.0.0.1:47831" mono />
+          {/if}
           <Setting key="tts.loudness" placeholder="как озвучка игры" />
           <Reach part={launcher.providers?.speech} />
           <SpeechTest />
@@ -86,6 +88,7 @@
         <Setting key="game.dev_mode" kind="toggle" />
         <Setting key="game.chat_scale" kind="number" placeholder="1" />
         <Setting key="paths.uv" placeholder="найти самому" mono />
+        <Setting key="paths.audio_server" placeholder="audiocpp_server" mono />
         <Setting key="paths.game_bin" placeholder="OpenGothic/build/opengothic/Gothic2Notr" mono />
         <Setting key="paths.repo" placeholder="тот, где лежит лаунчер" mono />
         <div class="files faint">

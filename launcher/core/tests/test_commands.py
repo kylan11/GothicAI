@@ -697,3 +697,29 @@ def test_standalone_game_profile_layout_and_commands(tmp_path, monkeypatch):
 
     assert preparation(layout.game_bin, layout.game_dir, tmp_path, g.env) is None
 
+
+
+def test_local_speech_shared_server_and_no_cloud_fallback(config, tmp_path):
+    exe = tmp_path / "audiocpp_server"
+    cli._apply(cli.local_speech(exe), config)
+    with pytest.raises(LaunchError, match="server.json"):
+        services(config, LAYOUT, PORTS, tmp_path)
+    exe.touch(mode=0o755)
+    (tmp_path / "server.json").write_text("{}")
+    ports = Ports.free()
+    procs = by_name(services(config, LAYOUT, ports, tmp_path))
+    assert set(procs) == {"audio", "asr", "tts", "server"}
+    audio = procs["audio"]
+    assert audio.argv[0] == str(exe)
+    assert audio.argv[-4:] == ["--host", "127.0.0.1", "--port", str(ports.audio)]
+    assert audio.health == f"http://127.0.0.1:{ports.audio}/health"
+    assert procs["asr"].env["GOTHIC_VOXTRAL_URL"] == audio.health.removesuffix("/health")
+    assert "--no-laughter" in procs["asr"].argv
+    assert f"voxcpm-local:port={ports.audio}" in procs["tts"].argv
+    for name in ("asr", "tts"):
+        args = procs[name].argv
+        assert args[args.index("--fallback") + 1] == "none"
+        assert "--no-warmup" in args
+        assert "inworld" not in args
+    cli._smoke_settings(config)
+    assert set(by_name(services(config, LAYOUT, ports, tmp_path))) == {"server"}

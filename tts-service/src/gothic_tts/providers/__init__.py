@@ -1,7 +1,7 @@
 """Provider registry. A provider is chosen by a spec string: `name` or `name:key=value,key=value`,
 e.g. `voxcpm` (self-hosted VoxCPM2), `codex:voice=spruce` (Codex's realtime voice, ChatGPT plan),
 `openai:model=gpt-4o-mini-tts,voice=onyx` or `inworld:model=inworld-tts-2` (API keys).
-Models are never run on this machine: self-hosted ones live on a GPU server.
+`voxcpm-local` uses the launcher's loopback audio.cpp server.
 """
 
 from __future__ import annotations
@@ -17,6 +17,12 @@ def _voxcpm(**opts: str) -> TtsProvider:
     from .voxcpm import VoxCPM
 
     return VoxCPM(**opts)
+
+
+def _local(**opts: str) -> TtsProvider:
+    from .local import LocalVoxCPM
+
+    return LocalVoxCPM(**opts)
 
 
 def _codex(**opts: str) -> TtsProvider:
@@ -45,6 +51,7 @@ def _fake(**opts: str) -> TtsProvider:
 
 PROVIDERS: dict[str, Callable[..., TtsProvider]] = {
     "voxcpm": _voxcpm,
+    "voxcpm-local": _local,
     "codex": _codex,
     "openai": _openai,
     "inworld": _inworld,

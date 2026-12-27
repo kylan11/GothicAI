@@ -8,8 +8,8 @@
     gothic-launcher mods list [--json] | catalog [--url URL] [--json] | install-catalog ID [--url URL]
                          enable ID | disable ID | install ARCHIVE_OR_URL [--sha256 HEX]
                          export ID OUT | remove ID
-    gothic-launcher setup [--game-dir DIR] [--change-key]    first run: game folder, remote-only
-                                        profile, Inworld key (hidden input), ChatGPT sign-in
+    gothic-launcher setup [--game-dir DIR] [--local-speech EXE] [--change-key]
+                                        game folder, speech and ChatGPT sign-in
     gothic-launcher setup --check       what is still missing before `up`, in plain Russian
     gothic-launcher check [DIR]         check the ready base or installation, without provider requests
     gothic-launcher prepare [DIR]       prepare the base and videos, without starting services or game
@@ -261,17 +261,37 @@ REMOTE_PROFILE: dict[str, Any] = {
 NO_GAME_FOLDER = 3  # the Windows setup then shows a folder picker
 
 
+def local_speech(executable: Path) -> dict[str, Any]:
+    return {
+        "paths.audio_server": executable.expanduser().absolute(),
+        "voice.enabled": True, "voice.provider": "voxtral", "voice.fallback": "none",
+        "voice.voxtral_url": None, "voice.laughter_url": None,
+        "tts.enabled": True, "tts.provider": "voxcpm-local", "tts.fallback": "none",
+        "tts.original_voices": True, "tts.a2f": "fake",
+    }
+
+
 def setup(args: argparse.Namespace) -> int:
-    """First run, for a player: the game folder, the remote-only profile, the Inworld key (hidden input)
-    and the ChatGPT sign-in. Later runs preserve the player's settings and a key already set.
+    """Choose the installation, speech providers and ChatGPT sign-in.
+    Later runs preserve the player's settings unless a speech profile is requested.
     `--check` only says what is still missing before `up`."""
     first_setup = not Config.load().settings_path.exists()
     config = _config()
     if args.check:
         return _preflight(config)
-    replaced = _apply(REMOTE_PROFILE, config) if first_setup else []
-    if first_setup:
+    profile = REMOTE_PROFILE.copy() if first_setup else {}
+    local = args.local_speech
+    if local:
+        profile.update(local_speech(local))
+    replaced = _apply(profile, config)
+    if local and not (audio := checks.local_audio(config)).ok:
+        print(audio.detail)
+        return 2
+    if profile:
         config.save()
+    if local:
+        print("Local speech: Voxtral and VoxCPM2. No cloud speech fallback.")
+    elif first_setup:
         print("Мозг NPC: подписка ChatGPT. Распознавание речи и голоса NPC: Inworld, оригинальные голоса.")
     folder = _choose_game(config, args.game_dir)
     if folder is None:
@@ -283,9 +303,10 @@ def setup(args: argparse.Namespace) -> int:
         print("Заменены ваши прежние значения:")
         for title, old in replaced:
             print(f"  {title}: было {_shown(old)}")
-    if args.change_key or not config.secrets.inworld_api_key:
+    providers = _providers_in_use(config)
+    if args.change_key or ("inworld" in providers and not config.secrets.inworld_api_key):
         _ask_inworld_key(config)
-    if not CHATGPT_TOKENS.is_file():
+    if "chatgpt" in providers and not CHATGPT_TOKENS.is_file():
         print("Сейчас откроется браузер: войдите в ChatGPT и вернитесь в это окно.")
         if login(args) != 0 or not CHATGPT_TOKENS.is_file():
             print(f"Вход в ChatGPT не завершён. Запустите {_setup_hint(config)} ещё раз.")
@@ -371,6 +392,12 @@ def _preflight(config: Config) -> int:
         if "STORYGRAPH_TOOL" not in os.environ and not storygraph_tool(repo).is_file():
             missing.append(f"Не собран граф сюжета, без него NPC не знают сюжета. Запустите {hint}.")
     providers = _providers_in_use(config)
+    if "voxcpm-local" in providers or (
+        s.paths.audio_server and "voxtral" in providers and not s.voice.voxtral_url
+    ):
+        audio = checks.local_audio(config)
+        if not audio.ok:
+            missing.append(audio.detail)
     if "chatgpt" in providers and not CHATGPT_TOKENS.is_file():
         missing.append(f"Нет входа в ChatGPT. Запустите {hint}.")
     if "inworld" in providers and not config.secrets.inworld_api_key:
@@ -671,10 +698,12 @@ def main() -> None:
     p.add_argument("dir", nargs="?", type=Path, help="game directory (default: game.dir)")
 
     p = sub.add_parser(
-        "setup", help="first run: game folder, remote-only profile, Inworld key, ChatGPT sign-in"
+        "setup", help="first run: game folder, speech providers and ChatGPT sign-in"
     )
     p.add_argument("--game-dir", help="the Gothic II folder (default: the one set, or found in Steam)")
-    p.add_argument("--change-key", action="store_true", help="enter the Inworld key again (hidden input)")
+    speech = p.add_mutually_exclusive_group()
+    speech.add_argument("--local-speech", type=Path, metavar="EXE", help="audiocpp_server with server.json")
+    speech.add_argument("--change-key", action="store_true", help="replace the Inworld key (hidden input)")
     p.add_argument("--check", action="store_true", help="only say what is still missing before `up`")
 
     p = sub.add_parser("config", help="show or change the settings")
