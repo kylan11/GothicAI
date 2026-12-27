@@ -246,6 +246,35 @@ def test_cli_name_fix_is_enabled_unless_disabled(monkeypatch, flags):
     assert serve.await_args.args[0].no_name_fix == bool(flags)
 
 
+@pytest.mark.parametrize(
+    ("text", "options", "picked"),
+    [
+        ("  i can help!", ["I can help.", "End"], "I can help."),
+        ("I can help", ["I can help.", "I can help!"], None),
+        ("Where is Lobart?", ["Do you need help?", "End"], None),
+    ],
+)
+async def test_native_menu_targets_the_speaker_and_runs_only_a_unique_choice(text, options, picked):
+    fake = FakeGame()
+    llm = FakeBackend("In Khorinis.", delay=0)
+    cm, _, _, talk = await _desk(fake, llm)
+    try:
+        await fake.roster(person(XARDAS, "Xardas", 2, activity="dialog"), person(LOBART, "Lobart", 3))
+        menu = {"id": 9, "name": "Xardas", "choices": options}
+        await fake.send(type="player_text", text=text, focus=XARDAS, dialog=menu)
+        await _until(lambda: bool(fake.heard))
+        assert fake.heard[-1]["to"] == XARDAS and fake.heard[-1]["dialog_id"] == 9
+        assert fake.heard[-1].get("choice") == picked
+        if picked:
+            assert not llm.calls and talk.partner is None
+        else:
+            await _until(lambda: bool(fake.said))
+            assert fake.says[-1][0]["overlay"] and fake.says[-1][0]["npc"] == XARDAS
+        assert not fake.attached
+    finally:
+        await cm.__aexit__(None, None, None)
+
+
 async def test_a_free_npc_standing_about_stops_and_listens():
     fake = FakeGame()
     llm = FakeBackend("Слушаю тебя.", delay=0)

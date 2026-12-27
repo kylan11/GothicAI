@@ -220,6 +220,8 @@ MainWindow::~MainWindow() {
   Gothic::inst().openInventoryFn    = nullptr;
   Gothic::inst().ransackInventoryFn = nullptr;
   Gothic::inst().closeInventoryFn   = nullptr;
+  Gothic::inst().dialogPartnerFn     = nullptr;
+  Gothic::inst().dialogRefreshFn     = nullptr;
   GameMusic::inst().stopMusic();
   device.waitIdle();
   takeWidget(&dialogs);
@@ -285,6 +287,8 @@ void MainWindow::setupUi() {
   Gothic::inst().isNpcInDialogFn = std::bind(&DialogMenu::isNpcInDialog, &dialogs, std::placeholders::_1);
   Gothic::inst().isDialogActiveFn = [this]() { return dialogs.isActive(); };
   Gothic::inst().dialogEntriesFn = [this]() { return dialogs.entries(); };
+  Gothic::inst().dialogPartnerFn = [this]() { return dialogs.speechPartner(); };
+  Gothic::inst().dialogRefreshFn = [this]() { dialogs.refreshChoices(); };
   Gothic::inst().dialogPickFn    = [this](size_t i) { return dialogs.pick(i); };
 
   Gothic::inst().onPrintScreen .bind(&dialogs,&DialogMenu::printScreen);

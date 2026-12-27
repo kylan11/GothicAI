@@ -721,6 +721,31 @@ void DialogMenu::paintChoice(Painter& p, int rx, int ry, int rw, int rh,
     }
   }
 
+Npc* DialogMenu::speechPartner() const {
+  if(state!=State::Active || other==pl || !isChoiceMenuActive())
+    return nullptr;
+  return other;
+  }
+
+void DialogMenu::refreshChoices() {
+  if(speechPartner()==nullptr)
+    return;
+  const auto title = dlgSel<choice.size() ? choice[dlgSel].title : std::string();
+  if(depth>0)
+    choice = GameHost::inst().updateDialogChoices(selected,*pl,*other);
+  if(depth==0 || choice.empty()) {
+    depth = 0;
+    choice = other->dialogChoices(*pl,except,false);
+    }
+  dlgSel = 0;
+  for(size_t i=0;i<choice.size();++i)
+    if(choice[i].title==title) {
+      dlgSel = i;
+      break;
+      }
+  update();
+  }
+
 std::vector<std::string> DialogMenu::entries() const {
   std::vector<std::string> ret;
   if(state==State::Idle || !isChoiceMenuActive())

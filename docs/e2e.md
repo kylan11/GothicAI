@@ -76,7 +76,7 @@ Re-announcement of the name in two modules is rejected when `groups.py` is impor
 | `places` | Unloading points of the world, not checking |
 | `programs` | Director's programs |
 | `quest_law` | Director's quests and community law are independent (PR #219) |
-| `questlog` | Vanilla quest magazine |
+| `questlog` | Live menu changes, typed acceptance of Lobart's original offer, journal and reload |
 | `requires` | Dependence on vanilla quest |
 | `see` | The vision of the engine |
 | `stages` | Quest is coded |
@@ -149,7 +149,7 @@ Column "live case" - what of the behavior of the model this scenario leaves aliv
 | `m3` | reply | memory, preservation, voice | — |
 | `m5` | refusal, extradition, intentions | failure of the instrument, body before words | — |
 | `m5c` | the cap of the decisive model chooses the occupation and the fight | selection from the catalog, presence of a bench, chair, throne, saw and stove, refusal to respond to `ZS_OBSERVEPLAYER`, threat retention, words on the go | — |
-| `m5e` | line | windowless | — |
+| `m5e` | Voice and text | In the world and inside Xardas's dialogue | — |
 | `meet` | dawning | Meeting, Hopping and meet_kept – Code Meetings | `live_deals`: will |
 | `meet_missed` | same thing, the hero didn't come | The broken word and the return to routine | There is no separate live case of missing the meeting yet |
 | `mercy` | Lobart gives up | fight is worth it, AIV, mercy | — |
@@ -173,7 +173,7 @@ Column "live case" - what of the behavior of the model this scenario leaves aliv
 | `tts` | line | voice-over | — |
 | `vanilla_line` | neighbor-line | vanilla-quest | — |
 | `vcheck` | Lobart's coming to check | "I went to see and" refused to believe the word | `live_lies`: will you decide to check, not believe |
-| `vgive` | Cavalorne gives and counts the quest | delivery, script ending | — |
+| `vgive` | Cavalorn gives a quest through free speech in his menu | Refreshed choices, script ending and reward | — |
 | `vlie` | Lobart believes lies | ending, opening the next morning | — |
 | `vspare` | Cavalorn spares the bandit | Credit for remembered deaths and reset conditions after download | `live_npc`: spare |
 | `witness` | Lobart asks for a witness and incriminates | Mechanics of the witness (who saw, approach, testimony, fact with "words,"long-distance answer without a model) | `live_lies`: will he ask and will he catch |

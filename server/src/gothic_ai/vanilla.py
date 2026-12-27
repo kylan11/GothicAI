@@ -829,6 +829,18 @@ class VanillaQuests:
                 lines.append(f"You accepted “{t.title}” and gave the reward: {t.reward}.")
         return "\n".join(lines) or None
 
+    def question_context(self, npc: str, question: str) -> str | None:
+        """Keep the actionable IDs next to the offer, after the original dialogue samples."""
+        starts = self.starts.get(npc, {})
+        if not starts or not self._active_sync():
+            return None
+        tasks = "; ".join(f"{st.quest} — {st.title}" for st in starts.values())
+        return (
+            f"When the hero offers to help or take on a task you want done, use {GIVE} in this turn, "
+            "even for an informal offer. Use the ID of the matching task. Do not assign tasks for "
+            f"questions about people or places.\nAvailable tasks: {tasks}."
+        )
+
     all_tools: tuple[Tool, ...] = (ACCEPT_TOOL, CHECK_TOOL, EXPOSE_TOOL, GIVE_TOOL, AMEND_TOOL, DROP_TOOL)
 
     def tools(self, npc: str) -> list[Tool]:

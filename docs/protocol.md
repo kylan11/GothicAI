@@ -1,4 +1,4 @@
-# Game ↔ AI server protocol (v68)
+# Game ↔ AI server protocol (v69)
 
 ## Versions
 
@@ -15,7 +15,7 @@ Concurrent sessions have picked the same number while another PR was pending. Re
 
 Reservations
 
-v69 — reserved: personal fork native dialogue speech
+None.
 
 ### Changes by version
 
@@ -89,6 +89,7 @@ v69 — reserved: personal fork native dialogue speech
 | v66 | modkit projection: `mod_catalog`, `mod_fact`, Mod objects fields in `snapshot` (`player.mod_items`, `inventory[].canonical_id/uid/props/ai_tags`) | [modkit](#modkit-v66) |
 | v67 | the base price per unit in `snapshot.npc.inventory[].value` and `story_state.item_values` | [Deals](#deals-v10) |
 | v68 |  `WorldPack` selection in `hello`: `game_id`, `ai_pack`, `ai_overlays[]` for standalone RPG games and add-on overlays `<mod>/ai/` | [WorldPack](#worldpack-v68) |
+| v69 | Optional native dialogue context on typed and spoken turns and a validated choice on the final transcript | [Conversation and lines](#conversation-and-lines-v7) |
 
 `ProtocolVersion` the bridge was behind the server number on v22 and with v27 again equal to it.
 
@@ -150,11 +151,11 @@ A message from a conventional bridge has a shell `{"type":"body_observations","p
 | `action_result` | `id`, `npc`, `status`, `detail?`, `distance?` | action ended |
 | `perception` | `npc`, `perc`, `other`, `distance`, `victim?` | perception of NPC under control, no more than 1 once per second per pair (`perc`, `other`) |
 | `pong` | `req` | reply `ping` |
-| `player_text` | `text`, `focus?` | the player typed a string and pressed Enter (v7: short T input string, no addressee). `focus` — NPC, rust stare. Who's told, the server decides |
+| `player_text` | `text`, `focus?`, `dialog?` | Typed input. The open dialogue fixes the speaker. Otherwise the server selects a listener. |
 | `line_started` | `npc`, `line`, `voiced` | NPC he began to say the sentence he had sent `say`. `voiced` — voiced |
 | `svm_line` | `id`, `npc`, `svm`, `text`, `target?`, `overlay` | (v50) human NPC begins native SVM line in the world in replacement mode; the hero and the lines in the dialogue window are excluded; name SVM with `$`, native text in UTF-8, addressee if available, sign of a line on the move |
 | `combat_hit` | `npc`, `by`, `damage`, `hp`, `hp_max`, `down`, `dead`, `kind` | (v51) actual health loss in close combat, from an arrow or spell, after handling damage |
-| `ptt_start` | `focus?`, `audio?` |  T, anywhere (v7): it's time for the server to write the microphone. `focus` — NPC, rust stare. `audio` — test test bench speaks for hero: the path to WAV (16 bit, mono) on the server machine instead of the microphone; the server only takes it from `--voice-files` |
+| `ptt_start` | `focus?`, `audio?`, `dialog?` |  T, anywhere (v7): it's time for the server to write the microphone. `focus` — NPC, rust stare. `audio` — test test bench speaks for hero: the path to WAV (16 bit, mono) on the server machine instead of the microphone; the server only takes it from `--voice-files` |
 | `ptt_stop` | `focus?` | T holding longer 300 ms and releasing: recognize what was said. `focus` — leave-of-war |
 | `ptt_cancel` | `focus?` | T it was a short press (opened the input line), the record was thrown away |
 | `follow_ended` | `npc`, `reason` | NPC stopped. `stopped` / `replaced` — team-wise. `target_gone` / `target_too_far` (> 60) `timeout` (only if it is given in `follow`); then let go NPC (`detached`, `reason:"follow_ended"`) |
@@ -205,7 +206,7 @@ A message from a conventional bridge has a shell `{"type":"body_observations","p
 | `say_end` | `npc`, `line`, `audio_s?`, `error?` | the voice of the line came in full (`audio_s` seconds) or broke off (`error`) |
 | `say_face` | `npc`, `line`, `fps`, `shapes`, `data`, `emotion?` | v63: the face of `line` by its sound; after `say`, before the first `say_audio`. [Detailed](#face-by-sound-v63) |
 | `chat_status` | `npc?`, `status`, `detail?` | the state line under the subtitles: `thinking` ("Xardas thinks..." `npc` - who) `recognizing` / `idle` / `error` (with `detail`) / `notice` (`detail` as is) |
-| `transcript` | `text`, `final`, `to?`, `to_name?` | what the player says. `final:false` — text recognized on the fly while the key is clamped: the game shows it in the recording string. `final:true` — the result, for voice and for the typed line: subtitle "You -> `to_name`: …" (v7: who is told, the server decided; without `to`, in the air).  NPC server is running itself |
+| `transcript` | `text`, `final`, `to?`, `to_name?`, `dialog_id?`, `choice?` | what the player says. `final:false` — text recognized on the fly while the key is clamped: the game shows it in the recording string. `final:true` — the result, for voice and for the typed line: subtitle "You -> `to_name`: …" (v7: who is told, the server decided; without `to`, in the air).  NPC server is running itself |
 | `hush` | `npc`, `reply?`, `said?`, `line?` | NPC interrupted (v7): his voice is silent immediately, the lines that have not yet begun do not sound, the AI queue goes on.  `reply` 's response subtitles leave only what is said (`said`) and goes out. `line` (v15) — the same is true for a non-answer line (without `reply`): its subtitle leaves `said` and goes out, and the NPC to which it is said (`say.to`) ceases to listen |
 | `memory` | `branch`, `seq` | branch-memory position after each record; the game writes it to the next save |
 | `debug` | `req`, `cmd`, team-argument |  `-devmode` only, for autotests. Answer — `result`.  `save` / `load` (`slot`) – Save or Download `save_slot_<slot>.sav`; `spawn` (`instance`, `near`=hero `distance`=600) - to create a creature, for example `WOLF`on `distance` before NPC (v6); `player_weapon` (`state`: `melee` / `none`) — heroes take out or remove weapons (v6); `player_goto` (`waypoint`, or `near` + `distance`=1500 - The nearest vapoint is not  `distance` cm from NPC) - the hero is transferred there (v7); `ptt` (`state`: `start` / `stop` / `cancel`) —  T key as the player presses it, with its focus (v7); `type` (`text`) — typed line-off (v7); about dialogue (v8, see "Plot Graph"): `dialogs`, `choose`, `eval`, `check`; for the director (v8): `kill` (`npc`) — NPC dying, undead; `kill` (`npc`=`PLAYER`, `by`) — the hero dies, his killer is `by` if given (v56, final map); `kill` (`instance`, `near`=hero `by`=hero) - closest to `near` A living creature of this species dies by hand `by` (hero or NPC) in close combat right in front of him, and the NPC around him and the killer himself perceive it as a fatal blow; `teleport` (`near`, `distance`=600) — hero stands on the ground in `distance` cm in front of NPC facing him; `skip_important` (`near`) —  NPC ’s important dialogues are considered to be told, and it doesn’t stop the character from talking; `player_goto`  `to` is the closest to NPC `to` vapour `distance`=300 cm; `time` (`hour`, `minute`) — the day before the day before the day before the day before like (a dream); `player_equip` (`item`) — the hero receives an object and puts it on, for example, someone else's armor (v11); `waypoints` — all parts of the world `value` [{name, x, y, z, fp, roof, room?, conn?}], for the directory of places (v11; v32: `roof`, `room`, `conn`, [below](#place-map-v32)); `npc_goto` (`npc`; `waypoint`, or `to` + `distance`=300 - so much in front NPC `to`; `face` — NPC, which one to turn to?) - NPC gets there on the ground (v15). He does not freeze and does not take control: the lesson continues, and the routine can take him back (keep him in place — `npc_act start_activity`); the turn is held until it is replaced by a cycle of state. Refusal – NPC is no, he is a hero, dead, unconscious, in dialogue or under the influence of the `attach` |
@@ -392,6 +393,8 @@ In the SVM replacement mode of the human NPC (`guild < GIL_SEPERATOR_HUM`, not `
 The AI queue waits for the same duration as in the native line, and ends it as said: the warning and the next action of the script do not accelerate. There is no separate response to the event. The server requests Gemma for native meaning and environment and speaks conventional `say` / `say_audio` on the go, keeping the addressee `target`. The first phrase should be ready for 2,0 from the reception and contain no more than 12 words; delay and lack of response do not return the native line. Occupancy restrictions, distance and repetitions, NPC history and track are described in the following paragraphs [current conduct of the agent](npc-agent.md#how-it-works-now).
 
 ## Conversation and lines (v7)
+
+When a native NPC menu accepts a choice, `player_text` and `ptt_start` carry `dialog` with a positive turn `id`, a display `name` and the visible `choices`. The addressee is `focus` at that moment. The server keeps this speaker through recognition and sends `dialog_id` on the final transcript. A unique reading of a title sets `choice` to the original title. The bridge checks the turn, speaker and current list before using the ordinary menu action. A free reply uses the speech overlay while scripts retain control of the NPC. The bridge refreshes choices after story effects and graph edits. No menu context is sent outside dialogue.
 
 No Chat Window: Conversation - World Events see also (WEB. [npc-agent.md](npc-agent.md#live-conversation-m5e)).
 

@@ -80,13 +80,32 @@ async def questlog(
     if not window:
         check("dialog", False, "Lobart's work offer did not appear in the dialog window")
         return _logged(results)
+    # A director's change should be visible without leaving and re-entering the dialogue.
+    topic = {
+        "id": "DIR_LOBART_OFFER",
+        "npc": LOBART,
+        "description": "Have you heard any news from the other farms?",
+        "nr": 50,
+        "program": [{"do": "say", "speaker": "self", "text": "Nothing today."}],
+    }
+    await story.apply({"op": "add_node", "node": topic})
+    added = await link.dialog_menu()
+    await story.apply({"op": "disable", "node": topic["id"]})
+    removed = await link.dialog_menu()
+    check(
+        "live_offer",
+        topic["description"] in added and topic["description"] not in removed and parent_text in removed,
+        (added, removed),
+    )
+
     # The menu needs the selected parent to display its localized follow-up choices.
     await link.pick_in_menu(parent_text)
     choices = await _until_async(link.dialog_menu, lambda m: accept_text in m, 120)
     if not choices:
         check("dialog", False, f"Expected {accept_text!r} in Lobart's menu, got {await link.dialog_menu()!r}")
         return _logged(results)
-    await link.pick_in_menu(accept_text)
+    # Read the displayed answer through the same input path as the player.
+    await link.debug("type", text=accept_text)
     changed = await _until(lambda: len(facts()) > before, 15)
     taken = facts()[before:]
     check(

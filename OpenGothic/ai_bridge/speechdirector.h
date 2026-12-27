@@ -20,6 +20,7 @@
 
 class Npc;
 class World;
+class JsonWriter;
 
 // Owns spoken AI lines, streamed TTS voices, player PTT voice, subtitle/chat/deal UI,
 // listener/thinker eye-contact state, and NPC-to-NPC accent listening.
@@ -111,6 +112,11 @@ class SpeechDirector final {
     void        tickAddressed(World& world);
     bool        canSpeak() const;
     std::string focusSymbol(World& world) const;
+    void        address(JsonWriter& msg, World& world);
+    int64_t     nextDialogTurn = 0;
+    int64_t     dialogTurn = 0;
+    std::string dialogNpc;
+    std::vector<std::string> dialogOptions;
     Npc*        pickListener(World& world);
     void        onLineStarted(const LineLibrary::Line& line);
     void        onOriginalLine(std::string_view id);

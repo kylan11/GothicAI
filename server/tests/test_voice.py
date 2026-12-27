@@ -81,6 +81,21 @@ async def fake_asr(text: str = "Дай мне зелье", laughing: float | Non
         yield f"ws://127.0.0.1:{port}", utterances
 
 
+async def test_push_to_talk_preserves_the_native_listener_and_choices_through_recognition():
+    fake = FakeGame()
+    llm = FakeBackend("Unused.", delay=0)
+    async with fake_asr() as (url, _), connected(fake) as link:
+        talk = TalkDesk(link, DialogueManager(link, llm, PersonaProvider(None)))
+        voice = VoiceInput(link, talk.hear, FakeSource(speech()), AsrClient(url))
+        menu = {"id": 17, "name": "Xardas", "choices": ["Дай мне зелье."]}
+        await fake.send(type="ptt_start", focus=XARDAS, dialog=menu)
+        await _until(lambda: voice.active is not None)
+        await fake.send(type="ptt_stop", focus="OTHER")
+        await _until(lambda: bool(fake.heard))
+        assert fake.heard[-1]["to"] == XARDAS and fake.heard[-1]["dialog_id"] == 17
+        assert fake.heard[-1]["choice"] == "Дай мне зелье." and not llm.calls
+
+
 async def test_push_to_talk_anywhere_becomes_the_heros_phrase_to_whom_he_looks_at():
     fake = FakeGame()
     llm = FakeBackend("Держи.", delay=0)

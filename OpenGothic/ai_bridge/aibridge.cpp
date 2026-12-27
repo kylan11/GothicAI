@@ -34,7 +34,7 @@ using namespace Tempest;
 
 namespace {
 
-constexpr int         ProtocolVersion = 68;
+constexpr int         ProtocolVersion = 69;
 AiBridge*             activeBridge    = nullptr;
 constexpr const char* DefaultUrl      = "ws://127.0.0.1:47817";
 
@@ -124,9 +124,12 @@ const std::unordered_map<std::string_view,AiBridge::Impl::HandlerEntry>& AiBridg
         self.onDialogDebug(world,doc); else
         self.onDebug(doc);
       }}},
-    {"graph_patch", {false, [](Impl& self, World*, const rapidjson::Value& doc, std::string_view req) {
+    {"graph_patch", {false, [](Impl& self, World* world, const rapidjson::Value& doc, std::string_view req) {
       // patches don't need a world: names are checked when there is one
       auto errors = self.applyPatch(doc);
+      auto& host = GameHost::inst();
+      if(world!=nullptr && host.dialogRefreshFn && host.isInDialog())
+        host.dialogRefreshFn();
       std::string all;
       for(const auto& e : errors)
         all += (all.empty() ? "" : "; ") + e;
@@ -259,6 +262,10 @@ const std::unordered_map<std::string_view,AiBridge::Impl::HandlerEntry>& AiBridg
         }
       std::string err, value;
       const bool  ok = self.story.effects(*world,doc,err,value);
+      // Quest effects can arrive after the speaker has finished.
+      auto& host = GameHost::inst();
+      if(ok && host.dialogRefreshFn && host.isInDialog())
+        host.dialogRefreshFn();
       self.sendResult(req,ok,err,value);
       }}},
     {"raise_dead", {true, [](Impl& self, World* world, const rapidjson::Value& doc, std::string_view req) {

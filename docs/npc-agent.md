@@ -4,6 +4,8 @@ Status: Two Contours, Live Conversation, Orders, Perception, and Knowledge Work;
 
 ## How it works now
 
+- **Speaking in dialogue.** When the NPC's choices are visible, hold T to speak or tap T to type. Reading one distinct title runs the original choice after the game checks the active speaker and list again. Other words go to that NPC, who can answer and use available tools while the game keeps control of the dialogue. Quest effects and changes from the director refresh the menu. Outside dialogue the server still listens for names, orders and group conversations.
+
 - After a voice response, the action key transmits the NPC held by the bridge to the regular dialogue, if it is free from speech, action and follow. The appearance of options on the menu checks `m5e` at Xardas.
 
 - **Two contours and a conversation.** `server/src/gothic_ai/brain/` choose reactions, gestures and activities; `dialogue.py` responds and calls instruments, `turn.py` limits the course to three steps. `talk.py` selects the addressee, conducts a conversation on the move and gives an interruption of the answer; `commands.py` / `orders.py` carry out orders to companions. `dialogue.py` filters the service text, saves what was said after the tool failure and reports a move error. Native human SVM (v50) replaces Gemma via conventional TTS and subtitles; `--no-svm-lines` return. The server transmits facial gestures and solves the breakthrough of feeling when it knows the lie (`say.cues` / `say.leak`, v61); ready-made lines sends out immediately. Contracts, deadlines, SVM warming up and limitations [talk-book](npc-agent-dialogue.md).
@@ -34,6 +36,8 @@ Limitations: Fast circuit requires `--decider-url` or `GOTHIC_DECIDER_URL`, know
 Battle body — [plan-by-plan](npc-body-control-plan.md).
 
 ## Plan and log
+
+2026-12-27. The open dialogue accepts typed and spoken turns through [TalkDesk](../server/src/gothic_ai/talk.py) and [SpeechDirector](../OpenGothic/ai_bridge/speechdirector.cpp). The `m5e`, `questlog` and `vgive` scenarios check speech, native choices and quest changes in an open menu.
 
 2026-11-28, #1102. The action key releases NPC before processing `PERC_ASSESSTALK`. Terms and options of dialogue determine game scripts.
 

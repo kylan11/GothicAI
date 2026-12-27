@@ -1500,6 +1500,17 @@ async def m5e_talk(
                 opened = await _until_async(link.dialog_menu, bool, 15)
                 entries = await link.dialog_menu()
                 if opened:
+                    off.given("given: answer inside the native menu", who=npc, line="I hear you.")
+                    t0 = time.monotonic()
+                    await link.debug("ptt", state="start")
+                    await asyncio.sleep(getattr(voice.source, "duration", 1.0) + 0.3)
+                    await link.debug("ptt", state="stop")
+                    spoken = await _until(lambda: any(line.voiced for line in lines_of(npc, t0)), 20)
+                    await _until(lambda: not dialogue.speaking(npc), 10)
+                    same = entries == await link.dialog_menu()
+                    results["voice_inside_menu"] = (
+                        f"{'done' if spoken and same else 'failed'} ({heard()}; options preserved: {same})"
+                    )
                     await link.story_effect(npc, [{"do": "end"}])
                     await _until_async(link.story_state, lambda state: not state["dialog"], 5)
                 results["native_dialog_after_voice"] = (
@@ -1527,7 +1538,7 @@ async def m5e_talk(
     await _until(lambda: not dialogue.speaking(npc), 10)
     off.given(
         "дано: реплика Ксардаса для прерывания очереди", who=npc,
-        when="Расскажи все о драконах", line=story,
+        when="о драконах", line=story,
     )
     t0 = time.monotonic()
     await link.debug("type", text="Расскажи всё о драконах")
@@ -1537,7 +1548,7 @@ async def m5e_talk(
     t_cut = time.monotonic()
     await asyncio.sleep(0.5)
     await link.debug("ptt", state="cancel")
-    ok = await _until(lambda: any("перебил" in n for n in notes(npc)), 8)
+    ok = await _until(lambda: any("The hero interrupted you" in n for n in notes(npc)), 8)
     await asyncio.sleep(3.0)
     after = len(lines_of(npc, t_cut + 0.3))
     said = " ".join(dialogue._lines[m.line][0] for m in lines_of(npc, t0))
@@ -1579,11 +1590,10 @@ async def m5e_talk(
     moving = await _until(lambda: npc in talk.people and talk.people[npc].moving, 10)
     e = talk.people.get(npc)
     ear = f"heard {e.earshot / 100:.0f} m, {e.distance / 100:.0f} m straight" if e else "not around"
-    off.given(
-        "дано: реплика Ксардаса на ходу", who=npc, when="Ксардас, ты куда?", line="Иду я, иду.",
-    )
+    question = f"{talk.people[npc].name}, ты куда?"
+    off.given("дано: реплика Ксардаса на ходу", who=npc, when=question, line="Иду я, иду.")
     t0 = time.monotonic()
-    await link.debug("type", text="Ксардас, ты куда?")
+    await link.debug("type", text=question)
     ok = await _until(lambda: bool(lines_of(npc, t0)), 20)
     still = npc in talk.people and talk.people[npc].moving
     results["answer_on_the_move"] = (

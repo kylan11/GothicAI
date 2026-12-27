@@ -38,6 +38,8 @@ class DialogMenu : public Tempest::Widget {
     // what the window offers now, the dialogs or a dialog's choices (none while a line plays), and picking one
     // of them as the player does with the keys: for the debug and test tools
     std::vector<std::string> entries() const;
+    Npc* speechPartner() const;
+    void refreshChoices();
     bool                     pick(size_t i);
 
     void print      (std::string_view msg);

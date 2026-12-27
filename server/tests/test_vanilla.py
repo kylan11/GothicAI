@@ -1396,6 +1396,9 @@ async def test_a_quest_of_the_scripts_given_in_a_conversation(cavalorn):
         assert f"You can give the hero “Бандиты Кавалорна” (ID {KILLBRAGO})" in situation
         assert "“Могу я помочь тебе с бандитами?”" in situation and "«Почему бы и нет. Пошли.»" in situation
         assert "give_quest" in [t.name for t in vanilla.tools(CAVALORN)]
+        hint = vanilla.question_context(CAVALORN, "Let me handle those bandits.")
+        assert hint and f"{KILLBRAGO} — Бандиты Кавалорна" in hint
+        assert vanilla.question_context("OTHER", "Let me handle those bandits.") is None
         # he may also say he killed them unasked: Brago lives, far from Cavalorn's eyes
         assert "The hero may claim to have completed “Бандиты Кавалорна”" in situation
 

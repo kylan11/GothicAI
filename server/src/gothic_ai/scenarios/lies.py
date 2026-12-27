@@ -563,12 +563,23 @@ async def vanilla_given(
     # he can give the quest his dialog gives
     await vanilla.prepare(npc)
     situation = vanilla.situation(npc) or ""
-    check("can_give", "You can give the hero “Бандиты Кавалорна”" in situation, situation[:300])
+    check("can_give", "You can give the hero" in situation and quest in situation, situation[:300])
 
-    # the hero offers his help in his own words
-    talk.hear("Кавалорн, давай я помогу тебе с бандитами.", None, {"via": "scenario"})
+    # The bandit offer appears after Cavalorn has spoken about the artifact.
+    await link.story_effect(npc, [{"do": "knows", "info": "DIA_ADDON_CAVALORN_ARTEFAKT"}])
+    await link.start_talk(npc)
+    title = vanilla.graph.node(helfen).description
+    opened = await _until_async(link.dialog_menu, lambda options: title in options, 20)
+    if not opened:
+        return _logged({"menu": f"failed (missing {title!r}, got {await link.dialog_menu()!r})"})
+    await link.debug("type", text="Кавалорн, давай я помогу тебе с бандитами.")
     ok = await _until(lambda: any(f.get("quest") == quest for f in facts("quest_given")), 60)
-    await asyncio.sleep(1)
+    refreshed = await _until_async(
+        link.dialog_menu, lambda options: bool(options) and title not in options, 5
+    )
+    check("menu", refreshed, await link.dialog_menu())
+    await link.story_effect(npc, [{"do": "end"}])
+    await _until_async(link.story_state, lambda state: not state["dialog"], 5)
     menu = await link.offered_dialogs(npc)
     check(
         "given", ok and await var(quest) == 1 and helfen not in menu, f"{quest} = {await var(quest)}; {menu}"
@@ -584,11 +595,12 @@ async def vanilla_given(
     await vanilla.prepare(npc)
     situation = vanilla.situation(npc) or ""
     check(
-        "letter", "Ватрас" in situation and "Your original line on completion" in situation, situation[:400]
+        "letter", ("Ватрас" in situation or "Vatras" in situation)
+        and "Your original line on completion" in situation, situation[:400]
     )
 
     # the hero says so
-    talk.hear("Кавалорн, Браго и его парни мертвы.", None, {"via": "scenario"})
+    talk.hear("Кавалорн, Браго и его парни мертвы.", npc, {"via": "scenario"})
     ok = await _until(lambda: any(f.get("quest") == quest for f in facts("claim")), 60)
     await asyncio.sleep(2)
     claim = next((f for f in facts("claim") if f.get("quest") == quest), {})

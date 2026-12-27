@@ -28,6 +28,7 @@ from .journal import Journal
 from .protocol import (
     ChatStatus,
     ChatStatusCmd,
+    DialogMenu,
     GameMessage,
     Loading,
     PttCancel,
@@ -273,6 +274,7 @@ def _fail(fut: asyncio.Future[Recognized], err: Exception) -> None:
 class _Utterance:
     focus: str | None  # the npc the hero looked at when he spoke
     source: AudioSource
+    dialog: DialogMenu | None = None
     hints: list[str] | None = None
     queue: asyncio.Queue[bytes | None] = field(default_factory=asyncio.Queue)
     recognize: bool = False
@@ -323,13 +325,15 @@ class VoiceInput:
     def _on_message(self, msg: GameMessage) -> None:
         match msg:
             case PttStart():
-                self.start(msg.focus, msg.audio)
+                self.start(msg.focus, msg.audio, dialog=msg.dialog)
             case PttStop():
                 self.stop(recognize=True, focus=msg.focus)
             case PttCancel() | Loading():
                 self.stop(recognize=False)
 
-    def start(self, focus: str | None = None, audio: str | None = None) -> None:
+    def start(
+        self, focus: str | None = None, audio: str | None = None, *, dialog: DialogMenu | None = None
+    ) -> None:
         """`audio`: a recording to say instead of the microphone (only with `files`)."""
         if self.active is not None:
             self.stop(recognize=False)
@@ -337,7 +341,7 @@ class VoiceInput:
         player_audio: PlayerAudio | None = None
         try:
             source = self._source(audio)
-            utt = _Utterance(focus.upper() if focus else None, source)
+            utt = _Utterance(focus.upper() if focus else None, source, dialog=dialog)
             if self.hints is not None:
                 utt.hints = list(self.hints(utt.focus))
             if self.player_face:
@@ -384,7 +388,7 @@ class VoiceInput:
         utt.source.stop()
         if utt.audio is not None:
             utt.audio.stop()
-        if focus:
+        if focus and utt.dialog is None:
             utt.focus = focus.upper()
         utt.recognize = recognize
         utt.queue.put_nowait(None)
@@ -452,6 +456,8 @@ class VoiceInput:
             details["laughing"] = round(result.laughing, 2)
         if text != result.text:
             details["heard"] = result.text
+        if utt.dialog is not None:
+            details["dialog"] = utt.dialog
         self.heard(text, utt.focus, details)
 
     async def _partial(self, utt: _Utterance, text: str) -> None:

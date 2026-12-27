@@ -257,8 +257,8 @@ void ChatOverlay::tick() {
       pttRelease();
     }
   // repaint while something is on screen (cursor blink, subtitles expiring), and once after it is gone
-  const bool visible = active || recording || !partial.empty() || !status.empty() || hasVisibleContent() ||
-                       !deal.id.empty() || featOnScreen();
+  const bool visible = GameHost::inst().isInDialog() || active || recording || !partial.empty() ||
+                       !status.empty() || hasVisibleContent() || !deal.id.empty() || featOnScreen();
   if(visible || wasVisible)
     update();
   wasVisible = visible;
@@ -571,16 +571,21 @@ void ChatOverlay::paintDeal(Painter& p) {
   }
 
 void ChatOverlay::paintChat(Painter& p) {
+  auto& host = GameHost::inst();
+  const bool inMenu = host.dialogPartnerFn && host.dialogPartnerFn()!=nullptr;
+  if(host.isInDialog() && !inMenu && !active)
+    return;
   const uint64_t now = Application::tickCount();
   std::vector<const Entry*> rows;
   for(auto it=log.rbegin(); it!=log.rend(); ++it) {
-    if(active ? rows.size()>=OpenRows : (rows.size()>=SubtitleRows || it->shownUntil<=now))
+    if(inMenu ? rows.size()>=1 || it->shownUntil<=now :
+       (active ? rows.size()>=OpenRows : (rows.size()>=SubtitleRows || it->shownUntil<=now)))
       break;
     rows.insert(rows.begin(),&*it);
     }
   // one line under the subtitles: the player speaking, his words being recognized, or a status
   const bool extra = recording || !partial.empty() || !status.empty();
-  if(!active && !extra && rows.empty())
+  if(!active && !extra && rows.empty() && !inMenu)
     return;
 
   const float scale = GameHost::inst().widgetInterfaceScale(this)*chatScale();
@@ -600,15 +605,20 @@ void ChatOverlay::paintChat(Painter& p) {
     total += lineH + text.textSize(textW,r->text).h + pad/2;
   if(extra)
     total += lineH;
-  if(active)
+  if(active || (inMenu && !extra && rows.empty()))
     total += lineH;
   total += pad/2;
 
-  int y = h() - 2*lineH - total;
+  int y = inMenu ? pad : h() - 2*lineH - total;
   p.setBrush(Color(0.f,0.f,0.f,0.6f));
   p.drawRect(x0,y,boxW,total);
 
   y += pad;
+  if(inMenu && !active && !extra && rows.empty()) {
+    const auto label = AiText::choose("Hold T to speak or tap T to type","Przytrzymaj T, aby mówić, lub naciśnij T, aby pisać","Зажмите T, чтобы говорить, или нажмите T, чтобы написать");
+    name.drawText(p,x0+pad,y+lineH,label);
+    return;
+    }
   for(auto r:rows) {
     name.drawText(p,x0+pad,y+lineH,r->speaker);
     y += lineH;

@@ -160,6 +160,7 @@ from .dialogue import (
     ChatStatusCmd,
     ChatTextCmd,
     Cue,
+    DialogMenu,
     HushCmd,
     LineStarted,
     LineVoice,
@@ -227,7 +228,6 @@ from .story import (
     TagState,
     TriggerFired,
 )
-
 
 GameMessage = Annotated[
     Hello
@@ -351,6 +351,7 @@ __all__ = [
     "CRIME_REACT_PROTOCOL",
     "ChatStatus",
     "ChatStatusCmd",
+    "DialogMenu",
     "ChatTextCmd",
     "Chest",
     "ChestItem",

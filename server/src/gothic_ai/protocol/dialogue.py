@@ -9,6 +9,14 @@ from pydantic import Field
 from .core import _Command, _GameMessage
 
 
+class DialogMenu(_GameMessage):
+    """The native choices visible when the player began this utterance."""
+
+    id: int = Field(gt=0)
+    name: str
+    choices: list[str]
+
+
 class PlayerText(_GameMessage):
     """A line the player typed (v7: into the input line, to nobody in particular). `focus` is the npc he
     looks at, if any; the server decides whom it is said to (talk.py)."""
@@ -16,6 +24,7 @@ class PlayerText(_GameMessage):
     type: Literal["player_text"]
     text: str
     focus: str | None = None
+    dialog: DialogMenu | None = None
 
 
 class PttStart(_GameMessage):
@@ -24,6 +33,7 @@ class PttStart(_GameMessage):
 
     type: Literal["ptt_start"]
     focus: str | None = None
+    dialog: DialogMenu | None = None
     # the test bench: the hero says this recording (a 16-bit mono wav on the server's machine) instead
     # of the microphone; the server takes it only when started with --voice-files
     audio: str | None = None
@@ -188,6 +198,8 @@ class TranscriptCmd(_Command):
     final: bool = True
     to: str | None = None
     to_name: str | None = None
+    dialog_id: int | None = None
+    choice: str | None = None
 
 
 class HushCmd(_Command):

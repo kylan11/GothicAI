@@ -49,6 +49,7 @@ from .protocol import (
     Attached,
     ChatStatusCmd,
     Detached,
+    DialogMenu,
     GameMessage,
     LineStarted,
     Loading,
@@ -421,6 +422,16 @@ def addressee(
     return None
 
 
+def menu_choice(text: str, menu: DialogMenu) -> str | None:
+    """Only an unambiguous reading of a visible option executes a script."""
+    def key(line: str) -> str:
+        return " ".join(line.casefold().split()).rstrip(".!?…")
+
+    phrase = key(text)
+    matches = [title for title in menu.choices if phrase and key(title) == phrase]
+    return matches[0] if len(matches) == 1 else None
+
+
 @dataclass
 class Talk:
     npc: str
@@ -531,7 +542,7 @@ class TalkDesk:
                 self.interrupt()  # the hero starts to speak: whoever answers him stops
             case PlayerText():
                 self.interrupt()
-                self.hear(msg.text, msg.focus, {"via": "text"})
+                self.hear(msg.text, msg.focus, {"via": "text", "dialog": msg.dialog})
             case LineStarted():
                 if self.partner is not None and msg.npc.upper() == self.partner.npc:
                     self.partner.last_at = self.clock()
@@ -560,6 +571,13 @@ class TalkDesk:
         if not text:
             return
         self._phrase += 1
+        if details and "dialog" in details:
+            details = dict(details)
+            menu = details.pop("dialog")
+            if menu is not None and focus:
+                to = Addressee(focus.upper(), menu.name, "dialog")
+                self._heard(text, focus, details, to, None, menu=menu)
+                return
         to = addressee(
             text,
             focus,
@@ -612,12 +630,15 @@ class TalkDesk:
         order: commands.Order | None,
         *,
         attack: bool = False,
+        menu: DialogMenu | None = None,
     ) -> None:
         now = self.clock()
         squad: list[tuple[str, str]] = []
         # An attack addressed to companions is never submitted to the wolf's tone model, even when
         # no target can be found and the companion must ask whom the hero means.
-        beast = self.beasts.hears(text, focus, to, order) if self.beasts is not None and not attack else None
+        beast = None
+        if self.beasts is not None and not attack and menu is None:
+            beast = self.beasts.hears(text, focus, to, order)
         if attack and self.beasts is not None:
             self.beasts.resume()
         if beast is not None:  # said to a wolf: it is judging its tone already
@@ -625,7 +646,11 @@ class TalkDesk:
         elif squad := self._order(order, focus, to, resolved_attack=attack):  # companions obey it
             to = Addressee(squad[0][0], squad[0][1], "order")
         self.last = (to, text)
-        echo = TranscriptCmd(text=text, to=to.id if to else None, to_name=to.name if to else None)
+        choice = menu_choice(text, menu) if menu else None
+        echo = TranscriptCmd(
+            text=text, to=to.id if to else None, to_name=to.name if to else None,
+            dialog_id=menu.id if menu else None, choice=choice,
+        )
         self._spawn(self.link.send(echo))
         self.journal.add(
             "player",
@@ -641,7 +666,7 @@ class TalkDesk:
         self._witnesses(text, to, {npc for npc, _ in squad})
         if self.planner is not None and beast is None:
             self.planner.on_player_text(to.id if to else "", text, now)
-        if squad or beast is not None:
+        if squad or beast is not None or choice is not None:
             return  # carried out already (an order is in their memories), no answer is asked
         if to is None:
             self._spawn(self.link.send(ChatStatusCmd(status="notice", detail=notice("no_listener"))))
@@ -654,7 +679,7 @@ class TalkDesk:
                 self._end("switched", to.name)
             talk = self._open(to.id, to.name, now)
         talk.last_at = now
-        self._spawn(self._answer(talk, text))
+        self._spawn(self._answer(talk, text, menu=menu))
 
     def _order(
         self,
@@ -718,9 +743,15 @@ class TalkDesk:
 
     # --- the answer -----------------------------------------------------------------------
 
-    async def _answer(self, talk: Talk, text: str) -> None:
+    async def _answer(self, talk: Talk, text: str, *, menu: DialogMenu | None = None) -> None:
         npc = talk.npc
         if self._refused(npc):
+            return
+        if menu is not None:
+            phrase = self._phrase
+            await self._snapshot(npc)
+            if self.partner is talk and phrase == self._phrase and not self._refused(npc):
+                self.dialogue.say_as_player(npc, text, overlay=True)
             return
         snap = asyncio.create_task(self._snapshot(npc)) if npc not in self.attached else None
         if npc in self.held:  # it listens, walks along or follows already

@@ -62,6 +62,7 @@ void SpeechDirector::shutdown() {
   }
 
 void SpeechDirector::onStartLoading() {
+  dialogTurn = 0;
   playerVoice.finish();
   if(chat!=nullptr) {
     chat->closeInput();
@@ -114,12 +115,18 @@ Npc* SpeechDirector::resolveNpc(World& world, std::string_view symbol, modkit::E
   }
 
 void SpeechDirector::onDisconnect() {
+  dialogTurn = 0;
   playerVoice.finish();
   if(chat!=nullptr)
     chat->hideDeal("");  // nobody is there to carry it out
   }
 
 void SpeechDirector::tick(World& world, uint64_t appTick) {
+  if(dialogTurn!=0) {
+    auto& host = GameHost::inst();
+    if(!host.dialogPartnerFn || !host.dialogPartnerFn() || focusSymbol(world)!=dialogNpc)
+      dialogTurn = 0;
+    }
   playerVoice.tick(appTick);
   tickVoices(world,appTick);
   tickDeal(world);
@@ -209,10 +216,13 @@ void SpeechDirector::onSay(World& world, const rapidjson::Value& msg, Npc* attac
   Npc* pl  = world.player();
   Npc* npc = attachedNpc;
   if(npc==nullptr) {
-    // a free npc (v6) may speak too, unless it is in a dialog or out of action
     npc = AiNpc::npcBySymbol(world,symbol);
-    if(npc!=nullptr && (npc->isPlayer() || npc->isDead() || npc->isDown() || npc->isTalk() ||
-                        GameHost::inst().isNpcInDialog(*npc)))
+    auto& host = GameHost::inst();
+    const bool inMenu = dialogTurn!=0 && symbol==dialogNpc && host.dialogPartnerFn &&
+                        host.dialogPartnerFn()==npc && JsonRead::boolean(msg,"overlay",false) &&
+                        JsonRead::str(msg,"to").empty() && LineLibrary::isExternal(line);
+    if(npc!=nullptr && (npc->isPlayer() || npc->isDead() || npc->isDown() ||
+                        (!inMenu && (npc->isTalk() || host.isNpcInDialog(*npc)))))
       npc = nullptr;
     }
   if(npc==nullptr || pl==nullptr) {
@@ -459,6 +469,24 @@ void SpeechDirector::onTranscript(const rapidjson::Value& msg) {
     return;
     }
   const auto toSym = JsonRead::str(msg,"to");
+  if(const auto turn = JsonRead::integer(msg,"dialog_id",0); turn!=0) {
+    auto& host = GameHost::inst();
+    World* world = host.activeWorld();
+    if(turn!=dialogTurn || toSym!=dialogNpc || world==nullptr || focusSymbol(*world)!=dialogNpc)
+      return;
+    if(const auto choice = JsonRead::str(msg,"choice"); !choice.empty()) {
+      chat->setPartial("");
+      chat->setStatus("");
+      dialogTurn = 0;
+      if(host.dialogRefreshFn)
+        host.dialogRefreshFn();
+      const auto it = std::find(dialogOptions.begin(),dialogOptions.end(),choice);
+      if(it!=dialogOptions.end() && host.dialogEntriesFn && host.dialogPickFn &&
+         host.dialogEntriesFn()==dialogOptions && std::count(dialogOptions.begin(),dialogOptions.end(),choice)==1)
+        host.dialogPickFn(size_t(it-dialogOptions.begin()));
+      return;
+      }
+    }
   if(!toSym.empty()) {
     lastAddressee   = std::string(toSym);
     lastAddresseeId = {};
@@ -615,7 +643,8 @@ bool SpeechDirector::canSpeak() const {
   auto&  host  = GameHost::inst();
   World* world = host.activeWorld();
   Npc*   pl    = world!=nullptr ? world->player() : nullptr;
-  if(pl==nullptr || host.isPaused() || host.isInDialog() || pl->isDown())
+  if(pl==nullptr || host.isPaused() || pl->isDown() ||
+     (host.isInDialog() && (!host.dialogPartnerFn || host.dialogPartnerFn()==nullptr)))
     return false;
   if(!isConnected()) {
     host.onPrint(AiText::choose("AI server disconnected","Brak połączenia z serwerem AI","ИИ-сервер не подключён"));
@@ -625,22 +654,43 @@ bool SpeechDirector::canSpeak() const {
   }
 
 std::string SpeechDirector::focusSymbol(World& world) const {
+  auto& host = GameHost::inst();
   Npc* pl  = world.player();
   Npc* npc = pl!=nullptr ? pl->target() : nullptr;
+  if(host.isInDialog())
+    npc = host.dialogPartnerFn ? host.dialogPartnerFn() : nullptr;
   if(npc==nullptr || npc->isPlayer() || npc->isDead())
     return {};
   return AiNpc::npcSymbol(world,*npc);
   }
 
+void SpeechDirector::address(JsonWriter& msg, World& world) {
+  dialogTurn = 0;
+  const auto focus = focusSymbol(world);
+  if(focus.empty())
+    return;
+  msg.str("focus",focus);
+  auto& host = GameHost::inst();
+  Npc* partner = host.dialogPartnerFn ? host.dialogPartnerFn() : nullptr;
+  if(partner==nullptr || !host.dialogEntriesFn)
+    return;
+  dialogNpc = focus;
+  dialogTurn = ++nextDialogTurn;
+  dialogOptions = host.dialogEntriesFn();
+  msg.object("dialog").integer("id",dialogTurn).str("name",partner->displayName()).array("choices");
+  for(const auto& title : dialogOptions)
+    msg.item(title);
+  msg.endArray().end();
+  }
+
 void SpeechDirector::submitChat(const std::string& text) {
   World* world = GameHost::inst().activeWorld();
-  if(world==nullptr || world->player()==nullptr || text.empty())
+  if(world==nullptr || world->player()==nullptr || text.empty() || !canSpeak())
     return;
   // shown once the server has decided whom it is said to (transcript)
   JsonWriter j("player_text");
   j.str("text",text);
-  if(auto focus = focusSymbol(*world); !focus.empty())
-    j.str("focus",focus);
+  address(j,*world);
   send(j.finish());
   }
 
@@ -728,9 +778,12 @@ void SpeechDirector::sendPtt(std::string_view type, std::string_view audio) {
     playerVoice.begin(Application::tickCount()); else
     playerVoice.finish();
   JsonWriter j(type);
-  if(World* world = GameHost::inst().activeWorld())
-    if(auto focus = focusSymbol(*world); !focus.empty())
+  if(World* world = GameHost::inst().activeWorld()) {
+    if(type=="ptt_start")
+      address(j,*world);
+    else if(auto focus = focusSymbol(*world); !focus.empty())
       j.str("focus",focus);
+    }
   if(!audio.empty())
     j.str("audio",audio);
   send(j.finish());
